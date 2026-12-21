@@ -47,7 +47,10 @@ export function createOrb(scene, camera) {
   return {
     group,
     setColor(hex) {
-      color.setHex(hex); // shared by reference in all three materials
+      // Material constructors copy colours, so set each material's own Color (no allocation).
+      core.material.emissive.setHex(hex);
+      halo.material.color.setHex(hex);
+      ringMat.color.setHex(hex);
     },
     update(dt, t) {
       tmp.copy(OFFSET);
