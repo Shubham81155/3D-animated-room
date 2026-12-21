@@ -79,6 +79,25 @@ export function createRoom(scene, initial = 'minecraft') {
 
   writeStatic(themeData(initial));
 
+  // Ocean waves: only the water-surface band (y<0, z>-30; excludes sun/clouds/stars) bobs on y.
+  let band = null, bandBase = null, waveT = 0;
+  function waves(dt) {
+    if (!band) {
+      const d = themeData('ocean').pos, idx = [];
+      for (let i = 0; i < VOXEL_COUNT; i++) if (d[i * 3 + 1] < 0 && d[i * 3 + 2] > -30) idx.push(i);
+      band = Uint16Array.from(idx);
+      bandBase = d;
+    }
+    waveT += dt;
+    for (let n = 0; n < band.length; n++) {
+      const i = band[n], i3 = i * 3;
+      const x = bandBase[i3], z = bandBase[i3 + 2];
+      m[i * 16 + 13] = bandBase[i3 + 1] +
+        Math.sin(x * 0.9 - waveT * 1.8) * 0.18 + Math.sin(z * 0.7 + waveT * 1.3) * 0.14;
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
   const room = {
     mesh,
     busy: false,
@@ -95,7 +114,7 @@ export function createRoom(scene, initial = 'minecraft') {
       state = { src, dst, name, t: 0, onDone };
     },
     update(dt) {
-      if (!state) return;
+      if (!state) { if (room.current === 'ocean') waves(dt); return; }
       state.t += dt;
       const { src, dst, t } = state;
       const sp = src.pos, dp = dst.pos, sc = src.col, dc = dst.col;

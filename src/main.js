@@ -6,6 +6,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createRoom } from './transition.js';
 import { createOrb } from './orb.js';
 import { PALETTES, nextTheme } from './themes.js';
+import { createSilhouette } from './silhouette.js';
+import { createIdleTimer } from './idle.js';
 import { CAPTION_LINES, wordAt } from './captions.js';
 
 const app = document.getElementById('app');
@@ -61,6 +63,10 @@ function start() {
   orb.setColor(PALETTES[room.current].orb);
   updaters.push((dt, t) => orb.update(dt, t));
 
+  const silhouette = createSilhouette(scene);
+  updaters.push((dt, t) => silhouette.update(dt, t));
+  const loopTimer = createIdleTimer(6);
+
   // Story clock: advances every frame, resets when the loop wraps to minecraft.
   let storyTime = 0;
 
@@ -68,13 +74,19 @@ function start() {
     if (room.busy) return;
     const next = nextTheme(room.current);
     orb.setColor(PALETTES[next].orb);
+    silhouette.show(false);
     room.transitionTo(next, () => {
       if (next === 'minecraft') storyTime = 0;
+      if (next === 'cyberpunk') silhouette.show(true, 0xff2bd6);
     });
   }
   // Orb hit and tap-anywhere share one guarded trigger, so a tap on the orb fires exactly once.
   // (orb.hit(raycaster) is available for a future orb-only mode.)
   renderer.domElement.addEventListener('pointerdown', trigger);
+  // Finale: 6s after the ocean completes (and no transition/tap in between), loop back via the same guarded trigger.
+  updaters.push((dt) => {
+    if (loopTimer.tick(dt, !room.busy && room.current === 'ocean')) trigger();
+  });
 
   function onResize() {
     const w = window.innerWidth, h = window.innerHeight;
