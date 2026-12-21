@@ -12,3 +12,9 @@ export function nextTheme(name) {
   if (i < 0) return THEME_ORDER[0];
   return THEME_ORDER[(i + 1) % THEME_ORDER.length];
 }
+
+export function prevTheme(name) {
+  const i = THEME_ORDER.indexOf(name);
+  if (i < 0) return THEME_ORDER[0];
+  return THEME_ORDER[(i - 1 + THEME_ORDER.length) % THEME_ORDER.length];
+}
