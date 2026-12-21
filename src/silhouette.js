@@ -22,7 +22,7 @@ export function createSilhouette(scene) {
   const pts = OUTLINE.map(([x, y]) => new THREE.Vector3(x, y, 0));
   const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
   const tube = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 480, 0.06, 6, true),
+    new THREE.TubeGeometry(curve, 480, 0.075, 6, true),
     new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, depthTest: true }));
   group.add(tube);
   const fill = new THREE.Mesh(

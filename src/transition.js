@@ -27,7 +27,7 @@ function themeData(name) {
     const v = vox[order[n]];
     pos[n * 3] = v.x; pos[n * 3 + 1] = v.y; pos[n * 3 + 2] = v.z;
     c.setHex(v.color);
-    const k = 1 + 0.7 * (v.glow || 0); // glow > 0 pushes colour above 1.0 (picked up as emissive + bloom)
+    const k = 1 + 0.55 * (v.glow || 0); // glow > 0 pushes colour above 1.0 (picked up as emissive + bloom)
     col[n * 3] = c.r * k; col[n * 3 + 1] = c.g * k; col[n * 3 + 2] = c.b * k;
   }
   d = { pos, col };

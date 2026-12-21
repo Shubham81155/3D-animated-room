@@ -113,6 +113,7 @@ function start() {
     camera.fov = portrait ? 85 : 70;
     camera.position.z = portrait ? 2.5 : 0;
     orb.setOffsetX(portrait ? 0.55 : 0.9);
+    orb.setOffsetY(portrait ? 0.65 : 0.15);
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(w, h);
