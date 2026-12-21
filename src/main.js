@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createRoom } from './transition.js';
 
 const app = document.getElementById('app');
 
@@ -12,6 +14,19 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x05050a);
 const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 200);
 camera.position.set(0, 0, 0);
+
+// Lighting + voxel room
+scene.add(new THREE.HemisphereLight(0xbcc8ff, 0x403020, 1.4));
+const warm = new THREE.PointLight(0xffc890, 70, 0, 2);
+warm.position.set(0, 3.2, -1);
+scene.add(warm);
+const fill = new THREE.PointLight(0x9fb4ff, 30, 0, 2);
+fill.position.set(0, 1, 5);
+scene.add(fill);
+
+const room = createRoom(scene, 'minecraft');
+updaters.push((dt) => room.update(dt));
+window.__room = room; // console verification: __room.transitionTo('medieval')
 
 let renderer, composer;
 try {
@@ -24,6 +39,7 @@ try {
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight), 0.9, 0.6, 0.2));
+  composer.addPass(new OutputPass());
 } catch (err) {
   console.error(err);
   app.textContent = 'WebGL is not available in this browser.';

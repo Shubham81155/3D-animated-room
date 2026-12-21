@@ -36,3 +36,20 @@ test("palettes", () => {
   assert.equal(PALETTES.ocean.orb, 0x4fc3ff);
   for (const n of THEME_ORDER) assert.equal(typeof PALETTES[n].accent, "number");
 });
+
+import { buildTheme, VOXEL_COUNT } from "../src/voxels.js";
+
+for (const name of THEME_ORDER) {
+  test(`buildTheme(${name}) has exactly VOXEL_COUNT finite voxels`, () => {
+    const v = buildTheme(name);
+    assert.equal(v.length, VOXEL_COUNT);
+    for (const o of v) {
+      assert.ok(Number.isFinite(o.x) && Number.isFinite(o.y) && Number.isFinite(o.z));
+      assert.ok(Number.isInteger(o.color) && o.color >= 0 && o.color <= 0xffffff);
+    }
+  });
+  test(`buildTheme(${name}) is deterministic`, () => {
+    assert.deepEqual(buildTheme(name), buildTheme(name));
+  });
+}
+test("buildTheme rejects unknown theme", () => assert.throws(() => buildTheme("nope")));
