@@ -5,9 +5,9 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createRoom, warm } from './transition.js';
 import { createOrb } from './orb.js';
-import { PALETTES, nextTheme } from './themes.js';
+import { PALETTES, nextTheme, prevTheme } from './themes.js';
+import { BOUNDS, stepPlayer, clampToBounds } from './player.js';
 import { createSilhouette } from './silhouette.js';
-import { createIdleTimer } from './idle.js';
 import { CAPTIONS, wordAt } from './captions.js';
 
 const app = document.getElementById('app');
@@ -15,6 +15,13 @@ const captionEl = document.getElementById('caption');
 
 /** Registry: later tasks push (dt, t) => void functions here. */
 const updaters = [];
+
+// Eye heights (world y). Room floor surface is y=-2.5 (voxels.js FLOOR_Y -3, floor cell top), so 1.6 above = -0.9.
+// Ocean surface peaks near y -0.3 (base -2.6 + terrace up to ~1.75 + wave 0.32), so stand higher there.
+const EYE = { room: -0.9, ocean: 1.0 };
+const SPEED = 3.0, LOOK = 0.0022, TOUCH_LOOK = 0.005;
+const player = { x: 0, z: 0, yaw: 0, pitch: 0 };
+window.__player = player;
 
 let renderer, composer;
 try {
@@ -43,7 +50,7 @@ function start() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x05050a);
   const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 200);
-  camera.position.set(0, 0, 0);
+  camera.position.set(0, EYE.room, 0);
   camera.rotation.order = 'YXZ';
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -77,43 +84,103 @@ function start() {
 
   const silhouette = createSilhouette(scene);
   updaters.push((dt, t) => silhouette.update(dt, t));
-  const loopTimer = createIdleTimer(6);
-  const autoTimer = createIdleTimer(4.5);
 
   // Per-scene clock: reset to 0 whenever a transition arrives at a theme.
   let sceneTime = 0;
   Object.defineProperty(window, '__sceneTime', { get: () => sceneTime });
 
-  function trigger() {
+  const hintEl = document.getElementById('hint');
+  let hinted = true;
+  function cast(next) {
     if (room.busy) return;
-    const next = nextTheme(room.current);
+    if (hinted && hintEl) { hinted = false; hintEl.style.opacity = '0'; }
     orb.setColor(PALETTES[next].orb);
     silhouette.show(false);
     room.transitionTo(next, () => {
       sceneTime = 0;
+      clampToBounds(player, BOUNDS[next]);
       if (next === 'cyberpunk') silhouette.show(true, 0xff2bd6);
     });
   }
-  // Orb hit and tap-anywhere share one guarded trigger, so a tap on the orb fires exactly once.
-  // (orb.hit(raycaster) is available for a future orb-only mode.)
-  renderer.domElement.addEventListener('pointerdown', trigger);
-  // Finale: 6s after the ocean completes (and no transition/tap in between), loop back via the same guarded trigger.
-  updaters.push((dt) => {
-    if (loopTimer.tick(dt, !room.busy && room.current === 'ocean')) trigger();
+  const castNext = () => cast(nextTheme(room.current));
+  const castPrev = () => cast(prevTheme(room.current));
+
+  // ---- input ----
+  const touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+  if (hintEl) hintEl.textContent = touch
+    ? 'Drag to look and move \u00b7 tap the orb button'
+    : 'Click to look \u00b7 WASD move \u00b7 E cast orb \u00b7 Q back';
+  const canvas = renderer.domElement;
+  const keys = Object.create(null);
+  const input = { fx: 0, fz: 0 };
+  const stick = { id: -1, x0: 0, y0: 0, x: 0, y: 0 }; // left-half drag
+  const look = { id: -1, x: 0, y: 0 }; // right-half drag
+  const locked = () => document.pointerLockElement === canvas;
+
+  function turn(dx, dy, k) {
+    player.yaw -= dx * k;
+    player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch - dy * k));
+  }
+  window.addEventListener('keydown', (e) => {
+    keys[e.code] = true;
+    if (e.repeat) return;
+    if (e.code === 'KeyE') { if (!touch && !locked()) return; castNext(); }
+    else if (e.code === 'KeyQ') { if (!touch && !locked()) return; castPrev(); }
   });
-  // Auto-advance through the non-ocean scenes; a click triggers early (room.busy guards double-fire).
-  updaters.push((dt) => {
-    if (autoTimer.tick(dt, !room.busy && room.current !== 'ocean')) trigger();
+  window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+  document.addEventListener('mousemove', (e) => { if (locked()) turn(e.movementX, e.movementY, LOOK); });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') {
+      if (!locked()) { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (err) { /* ignore */ } }
+      else castNext();
+      return;
+    }
+    if (e.clientX < window.innerWidth / 2) {
+      if (stick.id < 0) { stick.id = e.pointerId; stick.x0 = stick.x = e.clientX; stick.y0 = stick.y = e.clientY; }
+    } else if (look.id < 0) { look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY; }
+    canvas.setPointerCapture(e.pointerId);
   });
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerId === stick.id) { stick.x = e.clientX; stick.y = e.clientY; }
+    else if (e.pointerId === look.id) {
+      turn(e.clientX - look.x, e.clientY - look.y, TOUCH_LOOK);
+      look.x = e.clientX; look.y = e.clientY;
+    }
+  });
+  const endPointer = (e) => {
+    if (e.pointerId === stick.id) stick.id = -1;
+    if (e.pointerId === look.id) look.id = -1;
+  };
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  const castBtn = document.getElementById('castBtn');
+  if (castBtn) {
+    castBtn.style.display = touch ? 'block' : 'none';
+    castBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); castNext(); });
+  }
+
+  function readInput() {
+    let fx = 0, fz = 0;
+    if (keys.KeyW || keys.ArrowUp) fz += 1;
+    if (keys.KeyS || keys.ArrowDown) fz -= 1;
+    if (keys.KeyD || keys.ArrowRight) fx += 1;
+    if (keys.KeyA || keys.ArrowLeft) fx -= 1;
+    if (stick.id >= 0) {
+      fx += Math.max(-1, Math.min(1, (stick.x - stick.x0) / 60));
+      fz -= Math.max(-1, Math.min(1, (stick.y - stick.y0) / 60));
+    }
+    input.fx = Math.max(-1, Math.min(1, fx));
+    input.fz = Math.max(-1, Math.min(1, fz));
+  }
 
   function onResize() {
     const w = window.innerWidth, h = window.innerHeight;
     const portrait = w / h < 1;
     camera.aspect = w / h;
     camera.fov = portrait ? 85 : 70;
-    camera.position.z = portrait ? 2.5 : 0;
-    orb.setOffsetX(portrait ? 0.55 : 0.9);
-    orb.setOffsetY(portrait ? 0.65 : 0.15);
+    if (portrait) orb.setOffset(0.4, -0.5, -3.0); else orb.setOffset(0.75, -0.35, -2.2);
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(w, h);
@@ -131,9 +198,14 @@ function start() {
     const dt = Math.min(clock.getDelta(), 0.1);
     t += dt;
     sceneTime += dt;
-    // slow sinusoidal look-around drift
-    camera.rotation.y = Math.sin(t * 0.15) * (camera.aspect < 1 ? 0.25 : 0.35);
-    camera.rotation.x = Math.sin(t * 0.11 + 1.3) * 0.12;
+    readInput();
+    stepPlayer(player, input, dt, SPEED, BOUNDS[room.current]);
+    const eyeTarget = room.current === 'ocean' ? EYE.ocean : EYE.room;
+    camera.position.y += (eyeTarget - camera.position.y) * Math.min(1, dt * 3);
+    camera.position.x = player.x;
+    camera.position.z = player.z;
+    camera.rotation.y = player.yaw;
+    camera.rotation.x = player.pitch;
     for (const fn of updaters) fn(dt, t);
     const word = wordAt(CAPTIONS[room.current], sceneTime);
     if (captionEl.textContent !== word) captionEl.textContent = word;

@@ -16,9 +16,12 @@ Three.js (0.170.0) is loaded from the jsdelivr CDN via an importmap, so you need
 
 ## Controls
 
-- Click the orb (or tap on touch screens) to start the transition to the next theme.
-- Clicks during a transition are ignored.
-- The canvas fills the window; works at portrait (720x1280) and desktop sizes.
+You play the room; nothing advances on its own.
+
+- Desktop: click the canvas to capture the mouse and look around; `WASD` / arrow keys move; `E` or click casts the orb (next world); `Q` goes back one world; `Esc` releases the mouse.
+- Touch: drag on the left half to move, drag on the right half to look; the round button (bottom-right) casts the orb.
+- Casting is ignored while a transition is running.
+- Movement is clamped to the room walls (the ocean allows a larger area). Furniture has no collision.
 
 ## Tweaking
 

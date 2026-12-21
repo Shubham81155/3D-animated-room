@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const OFFSET = new THREE.Vector3(0.9, 0.15, -3.2); // camera-space: right, slightly up, in front
+const OFFSET = new THREE.Vector3(0.75, -0.35, -2.2); // camera-space: right, down a little, in front
 const HIT_RADIUS = 0.9; // generous vs. visual radius 0.35
 
 function haloTexture() {
@@ -46,8 +46,7 @@ export function createOrb(scene, camera) {
 
   return {
     group,
-    setOffsetX(x) { OFFSET.x = x; },
-    setOffsetY(y) { OFFSET.y = y; },
+    setOffset(x, y, z) { OFFSET.set(x, y, z); },
     setColor(hex) {
       // Material constructors copy colours, so set each material's own Color (no allocation).
       core.material.emissive.setHex(hex);

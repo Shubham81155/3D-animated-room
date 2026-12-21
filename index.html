@@ -15,6 +15,16 @@
     text-transform: uppercase; font-weight: 800; -webkit-text-stroke: 2px #000; paint-order: stroke fill;
     text-shadow: 0 2px 8px #000; pointer-events: none;
   }
+  #hint {
+    position: fixed; left: 16px; bottom: 16px; color: #cfd6ff; font: 500 14px system-ui, sans-serif;
+    opacity: 0.8; transition: opacity 1.5s; pointer-events: none; text-shadow: 0 1px 4px #000;
+  }
+  #castBtn {
+    display: none; position: fixed; right: 20px; bottom: 20px; width: 72px; height: 72px; border-radius: 50%;
+    border: 2px solid #fff8; background: radial-gradient(circle, #fff 0%, #8cf 60%, #4fc3ff55 100%);
+    box-shadow: 0 0 24px #4fc3ff; touch-action: none;
+  }
+  #app canvas { touch-action: none; }
 </style>
 <script type="importmap">
 {
@@ -28,6 +38,8 @@
 <body>
 <div id="app"></div>
 <div id="caption"></div>
+<div id="hint"></div>
+<button id="castBtn" aria-label="Cast orb"></button>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>
