@@ -22,16 +22,16 @@ export function createOrb(scene, camera) {
 
   const core = new THREE.Mesh(
     new THREE.SphereGeometry(0.35, 32, 24),
-    new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: 2.5 }));
+    new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: 1.2 }));
   group.add(core);
 
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({
     map: haloTexture(), color, blending: THREE.AdditiveBlending,
-    transparent: true, depthWrite: false }));
-  halo.scale.setScalar(2.2);
+    transparent: true, opacity: 0.55, depthWrite: false }));
+  halo.scale.setScalar(1.4);
   group.add(halo);
 
-  const ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8 });
+  const ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6 });
   const rings = [0.55, 0.7, 0.85].map((r, i) => {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.012, 8, 64), ringMat);
     ring.rotation.set(i * 1.0, i * 0.6, 0);
@@ -46,6 +46,7 @@ export function createOrb(scene, camera) {
 
   return {
     group,
+    setOffsetX(x) { OFFSET.x = x; },
     setColor(hex) {
       // Material constructors copy colours, so set each material's own Color (no allocation).
       core.material.emissive.setHex(hex);

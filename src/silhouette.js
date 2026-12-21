@@ -11,18 +11,25 @@ const OUTLINE = [
   [-0.38, 1.5], [-0.3, 1.2],
 ];
 
+const BASE_Y = -2.5;
+
 export function createSilhouette(scene) {
   const group = new THREE.Group();
-  group.position.set(0, -2.4, -6);
+  group.position.set(0, BASE_Y, -6);
+  group.scale.setScalar(1.25);
   group.visible = false;
 
   const pts = OUTLINE.map(([x, y]) => new THREE.Vector3(x, y, 0));
   const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
   const tube = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 480, 0.035, 6, true),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, depthTest: false }));
-  tube.renderOrder = 10;
+    new THREE.TubeGeometry(curve, 480, 0.06, 6, true),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, depthTest: true }));
   group.add(tube);
+  const fill = new THREE.Mesh(
+    new THREE.ShapeGeometry(new THREE.Shape(curve.getPoints(240).map((p) => new THREE.Vector2(p.x, p.y)))),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.9, toneMapped: false }));
+  fill.position.z = -0.02;
+  group.add(fill);
   scene.add(group);
 
   const base = new THREE.Color(0xff2bd6);
@@ -37,15 +44,15 @@ export function createSilhouette(scene) {
       shown = visible;
       group.visible = visible;
       if (color !== undefined) base.setHex(color);
-      if (visible) applyColor(2.5);
+      if (visible) applyColor(3.0);
     },
     update(dt, t) {
       if (!shown) return;
       // steady glow + fast shimmer + occasional hard dropout
-      let k = 2.4 + Math.sin(t * 17) * 0.3 + Math.sin(t * 5.3) * 0.2;
+      let k = 3.0 + Math.sin(t * 17) * 0.3 + Math.sin(t * 5.3) * 0.2;
       if (Math.sin(t * 2.9) * Math.sin(t * 11.7) > 0.93) k *= 0.3;
       applyColor(k);
-      group.position.y = -2.4 + Math.sin(t * 0.8) * 0.04;
+      group.position.y = BASE_Y + Math.sin(t * 0.8) * 0.04;
     },
   };
 }

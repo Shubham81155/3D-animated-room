@@ -146,7 +146,7 @@ function minecraft(rng) {
   for (let j = 2; j <= 6; j += 2) for (let k = -9; k <= -3; k++) {
     const pal = [0xa02020, 0x2a5aa0, 0x2a8a3a, 0xc0a020, 0x703080, 0xd0d0d0];
     g.set(11, j, k, pal[Math.floor(rng() * pal.length)]);
-    g.set(11, j + 1 > 7 ? j : j - 0, k, pal[Math.floor(rng() * pal.length)]);
+    g.set(11, j + 1, k, pal[Math.floor(rng() * pal.length)]);
   }
   // window on the right wall
   g.box(13, 6, -2, 13, 10, 2, 0x87ceeb, 0.8);

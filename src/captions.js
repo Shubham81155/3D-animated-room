@@ -12,6 +12,27 @@ export const CAPTION_LINES = [
   { t: 10.2, text: "AND THE TIDE TOOK EVERYTHING" },
 ];
 
+// Per-scene caption tracks; time is seconds since that scene arrived (sceneTime).
+export const CAPTIONS = {
+  minecraft: [
+    { t: 0.4, text: "HE WAS STILL" },
+    { t: 1.5, text: "AETHER, LOOK OUT" },
+    { t: 2.6, text: "THE ROOM BEGAN TO HUM" },
+    { t: 3.7, text: "BLOCKS LOST THEIR WEIGHT" },
+  ],
+  medieval: [
+    { t: 0.4, text: "NOW BACK TO" },
+    { t: 1.6, text: "STONE AND TORCHLIGHT" },
+  ],
+  cyberpunk: [
+    { t: 0.4, text: "THEN THE NEON CAME" },
+    { t: 2.2, text: "NIGHT CITY FADES." },
+  ],
+  ocean: [
+    { t: 0.4, text: "AND THE TIDE TOOK EVERYTHING", end: 5.5 },
+  ],
+};
+
 // Each entry shows from its t until the next entry's t (or its explicit end).
 // The last entry lingers LAST_LINGER seconds. "" outside any entry.
 export function wordAt(timeline, time) {

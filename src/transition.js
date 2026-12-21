@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { THEME_ORDER } from './themes.js';
 import { buildTheme, VOXEL_COUNT, VOXEL_SIZE } from './voxels.js';
 
 const MAX_DELAY = 0.8;
@@ -26,13 +27,16 @@ function themeData(name) {
     const v = vox[order[n]];
     pos[n * 3] = v.x; pos[n * 3 + 1] = v.y; pos[n * 3 + 2] = v.z;
     c.setHex(v.color);
-    const k = 1 + (v.glow || 0); // glow > 0 pushes colour above 1.0 (picked up as emissive + bloom)
+    const k = 1 + 0.7 * (v.glow || 0); // glow > 0 pushes colour above 1.0 (picked up as emissive + bloom)
     col[n * 3] = c.r * k; col[n * 3 + 1] = c.g * k; col[n * 3 + 2] = c.b * k;
   }
   d = { pos, col };
   dataCache.set(name, d);
   return d;
 }
+
+/** Pre-build all theme data (call when idle) so transitions don't hitch. */
+export function warm() { for (const n of THEME_ORDER) themeData(n); }
 
 const easeInOutCubic = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
 
@@ -89,11 +93,12 @@ export function createRoom(scene, initial = 'minecraft') {
       bandBase = d;
     }
     waveT += dt;
+    const amp = Math.min(1, waveT);
     for (let n = 0; n < band.length; n++) {
       const i = band[n], i3 = i * 3;
       const x = bandBase[i3], z = bandBase[i3 + 2];
       m[i * 16 + 13] = bandBase[i3 + 1] +
-        Math.sin(x * 0.9 - waveT * 1.8) * 0.18 + Math.sin(z * 0.7 + waveT * 1.3) * 0.14;
+        (Math.sin(x * 0.9 - waveT * 1.8) * 0.18 + Math.sin(z * 0.7 + waveT * 1.3) * 0.14) * amp;
     }
     mesh.instanceMatrix.needsUpdate = true;
   }
@@ -153,6 +158,7 @@ export function createRoom(scene, initial = 'minecraft') {
         state = null;
         room.current = done.name;
         room.busy = false;
+        if (done.name === 'ocean') waveT = 0;
         if (done.onDone) done.onDone();
       }
     },
