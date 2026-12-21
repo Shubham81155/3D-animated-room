@@ -19,3 +19,8 @@ Headless cannot pointer-lock, so the driver overrode `document.pointerLockElemen
 - Console: no errors from the app. Two harness-origin exceptions only: a SyntaxError at line 0 of the page root (from an evaluated expression, appears with no app script URL) and the DOMException from the driver's requestPointerLock in headless.
 - Not verified: real pointer lock/mouse look, touch input, ocean eye height visually, medieval/ocean screenshots, portrait after final orb tweak, real framerate.
 Screenshots: scratchpad d_/e_/p_ *.png.
+
+## Follow-up: input friction fix
+Changes: E/Q work unlocked; mouse drag looks (pointer capture), click without >5px movement casts; F toggles optional pointer lock (click casts when locked); touch mode only via `matchMedia('(pointer: coarse)')`; hint bigger with dark backing, fades after first cast or 12s of input activity; orb is drawn on top (depthTest off, renderOrder) and scaled 0.7.
+Verification (headless Edge, CDP, NO faked pointer lock): W: z 0 -> -1.2; drag 120px left: yaw 0 -> 0.264 with no cast; plain click: minecraft -> medieval; E: -> cyberpunk; Q starts a transition back. Screenshot f_01_start.png (1440x900): orb overlaid on the red bed block, no clipping, hint visible bottom-left.
+Not verified: real mouse/touch hardware, pointer-lock via F in a real browser, portrait after the change. A harness-origin SyntaxError (line 0 of page) still appears in the CDP log, no app errors.

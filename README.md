@@ -18,7 +18,7 @@ Three.js (0.170.0) is loaded from the jsdelivr CDN via an importmap, so you need
 
 You play the room; nothing advances on its own.
 
-- Desktop: click the canvas to capture the mouse and look around; `WASD` / arrow keys move; `E` or click casts the orb (next world); `Q` goes back one world; `Esc` releases the mouse.
+- Desktop: `WASD` / arrow keys move; hold the mouse button and drag to look; click (without dragging) or `E` casts the orb (next world); `Q` goes back one world. `F` toggles pointer lock for continuous mouse-look (click then casts; `Esc` releases).
 - Touch: drag on the left half to move, drag on the right half to look; the round button (bottom-right) casts the orb.
 - Casting is ignored while a transition is running.
 - Movement is clamped to the room walls (the ocean allows a larger area). Furniture has no collision.

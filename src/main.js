@@ -90,7 +90,7 @@ function start() {
   Object.defineProperty(window, '__sceneTime', { get: () => sceneTime });
 
   const hintEl = document.getElementById('hint');
-  let hinted = true;
+  let hinted = true, activity = false, activeTime = 0;
   function cast(next) {
     if (room.busy) return;
     if (hinted && hintEl) { hinted = false; hintEl.style.opacity = '0'; }
@@ -106,10 +106,10 @@ function start() {
   const castPrev = () => cast(prevTheme(room.current));
 
   // ---- input ----
-  const touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+  const touch = matchMedia('(pointer: coarse)').matches;
   if (hintEl) hintEl.textContent = touch
     ? 'Drag to look and move \u00b7 tap the orb button'
-    : 'Click to look \u00b7 WASD move \u00b7 E cast orb \u00b7 Q back';
+    : 'Drag to look \u00b7 WASD move \u00b7 Click or E cast orb \u00b7 Q go back \u00b7 F mouse-lock';
   const canvas = renderer.domElement;
   const keys = Object.create(null);
   const input = { fx: 0, fz: 0 };
@@ -118,23 +118,30 @@ function start() {
   const locked = () => document.pointerLockElement === canvas;
 
   function turn(dx, dy, k) {
+    activity = true;
     player.yaw -= dx * k;
     player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch - dy * k));
   }
   window.addEventListener('keydown', (e) => {
     keys[e.code] = true;
     if (e.repeat) return;
-    if (e.code === 'KeyE') { if (!touch && !locked()) return; castNext(); }
-    else if (e.code === 'KeyQ') { if (!touch && !locked()) return; castPrev(); }
+    if (e.code === 'KeyE') castNext();
+    else if (e.code === 'KeyQ') castPrev();
+    else if (e.code === 'KeyF' && !touch) {
+      if (locked()) document.exitPointerLock();
+      else { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (err) { /* ignore */ } }
+    }
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-  document.addEventListener('mousemove', (e) => { if (locked()) turn(e.movementX, e.movementY, LOOK); });
+  document.addEventListener('mousemove', (e) => { if (locked()) { turn(e.movementX, e.movementY, LOOK); activity = true; } });
 
+  const drag = { id: -1, x0: 0, y0: 0, x: 0, y: 0, moved: false }; // mouse drag-look
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse') {
-      if (!locked()) { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (err) { /* ignore */ } }
-      else castNext();
+      if (locked()) { castNext(); return; }
+      drag.id = e.pointerId; drag.x0 = drag.x = e.clientX; drag.y0 = drag.y = e.clientY; drag.moved = false;
+      canvas.setPointerCapture(e.pointerId);
       return;
     }
     if (e.clientX < window.innerWidth / 2) {
@@ -143,6 +150,12 @@ function start() {
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerId === drag.id) {
+      if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 5) drag.moved = true;
+      if (drag.moved) { turn(e.clientX - drag.x, e.clientY - drag.y, LOOK); activity = true; }
+      drag.x = e.clientX; drag.y = e.clientY;
+      return;
+    }
     if (e.pointerId === stick.id) { stick.x = e.clientX; stick.y = e.clientY; }
     else if (e.pointerId === look.id) {
       turn(e.clientX - look.x, e.clientY - look.y, TOUCH_LOOK);
@@ -150,6 +163,11 @@ function start() {
     }
   });
   const endPointer = (e) => {
+    if (e.pointerId === drag.id) {
+      drag.id = -1;
+      if (e.type === 'pointerup' && !drag.moved) castNext();
+      return;
+    }
     if (e.pointerId === stick.id) stick.id = -1;
     if (e.pointerId === look.id) look.id = -1;
   };
@@ -199,6 +217,11 @@ function start() {
     t += dt;
     sceneTime += dt;
     readInput();
+    if (hinted && hintEl) {
+      if (activity || input.fx || input.fz) activeTime += dt;
+      activity = false;
+      if (activeTime > 12) { hinted = false; hintEl.style.opacity = '0'; }
+    }
     stepPlayer(player, input, dt, SPEED, BOUNDS[room.current]);
     const eyeTarget = room.current === 'ocean' ? EYE.ocean : EYE.room;
     camera.position.y += (eyeTarget - camera.position.y) * Math.min(1, dt * 3);

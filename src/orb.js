@@ -39,6 +39,11 @@ export function createOrb(scene, camera) {
     return ring;
   });
 
+  // Always draw on top so scene geometry never clips it.
+  for (const m of [core.material, halo.material, ringMat]) { m.depthTest = false; m.depthWrite = false; }
+  core.renderOrder = 10; halo.renderOrder = 12;
+  for (const r of rings) r.renderOrder = 11;
+  group.scale.setScalar(0.7);
   scene.add(group);
 
   const tmp = new THREE.Vector3(); // reused: no per-frame allocation
