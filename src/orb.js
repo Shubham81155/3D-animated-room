@@ -1,0 +1,66 @@
+import * as THREE from 'three';
+
+const OFFSET = new THREE.Vector3(0.9, 0.15, -3.2); // camera-space: right, slightly up, in front
+const HIT_RADIUS = 0.9; // generous vs. visual radius 0.35
+
+function haloTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.3, 'rgba(255,255,255,0.35)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+
+export function createOrb(scene, camera) {
+  const group = new THREE.Group();
+  const color = new THREE.Color(0xffffff);
+
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(0.35, 32, 24),
+    new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: 2.5 }));
+  group.add(core);
+
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: haloTexture(), color, blending: THREE.AdditiveBlending,
+    transparent: true, depthWrite: false }));
+  halo.scale.setScalar(2.2);
+  group.add(halo);
+
+  const ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8 });
+  const rings = [0.55, 0.7, 0.85].map((r, i) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.012, 8, 64), ringMat);
+    ring.rotation.set(i * 1.0, i * 0.6, 0);
+    group.add(ring);
+    return ring;
+  });
+
+  scene.add(group);
+
+  const tmp = new THREE.Vector3(); // reused: no per-frame allocation
+  const speeds = [[0.6, 0.2], [0.3, 0.7], [0.5, -0.4]];
+
+  return {
+    group,
+    setColor(hex) {
+      color.setHex(hex); // shared by reference in all three materials
+    },
+    update(dt, t) {
+      tmp.copy(OFFSET);
+      tmp.y += Math.sin(t * 1.4) * 0.08;
+      tmp.applyQuaternion(camera.quaternion).add(camera.position);
+      group.position.copy(tmp);
+      for (let i = 0; i < rings.length; i++) {
+        rings[i].rotation.x += speeds[i][0] * dt;
+        rings[i].rotation.y += speeds[i][1] * dt;
+      }
+    },
+    hit(raycaster) {
+      return raycaster.ray.distanceToPoint(group.position) < HIT_RADIUS;
+    },
+  };
+}
