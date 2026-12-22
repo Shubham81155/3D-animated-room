@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animated Room — camera mode</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05050a; overflow: hidden; color: #fff; font-family: system-ui, sans-serif; }
+  #stage { position: fixed; inset: 0; overflow: hidden; }
+  #stage video, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #stage video { object-fit: cover; }
+  #stage video.mirror { transform: scaleX(-1); }
+  #start {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    font: 700 24px system-ui, sans-serif; padding: 14px 36px; border-radius: 999px; border: 2px solid #fff8;
+    background: #1b6ca8; color: #fff; cursor: pointer; box-shadow: 0 0 24px #4fc3ff;
+  }
+  #start[hidden] { display: none; }
+  #status, #messages p {
+    background: rgba(0,0,0,0.65); border-radius: 8px; padding: 6px 12px; margin: 0; font: 600 14px system-ui, sans-serif;
+  }
+  #status { position: fixed; left: 12px; top: 12px; max-width: 60vw; pointer-events: none; }
+  #status:empty { display: none; }
+  #messages {
+    position: fixed; left: 12px; right: 12px; top: 56px; display: flex; flex-direction: column; align-items: flex-start;
+    gap: 6px; pointer-events: none;
+  }
+  #messages p { max-width: min(560px, 100%); }
+  #messages p.error { background: rgba(120,16,24,0.9); }
+  #caption {
+    position: fixed; left: 50%; bottom: 8%; transform: translateX(-50%); width: 90vw; text-align: center;
+    font: 800 clamp(20px, 4vw, 40px) system-ui, sans-serif; text-transform: uppercase;
+    -webkit-text-stroke: 2px #000; paint-order: stroke fill; text-shadow: 0 2px 8px #000; pointer-events: none;
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+    "@huggingface/transformers": "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage"><video id="cam" playsinline muted autoplay></video></div>
+<div id="status" role="status"></div>
+<div id="messages" role="alert"></div>
+<div id="caption"></div>
+<button id="start">Start</button>
+<script type="module" src="src/mr/main.js"
+  onerror="document.getElementById('status').textContent = 'The page could not load its scripts. Check the network connection and reload.'; document.getElementById('start').hidden = true;"></script>
+</body>
+</html>
