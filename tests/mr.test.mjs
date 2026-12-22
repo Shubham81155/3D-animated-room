@@ -47,13 +47,54 @@ test('flat constant-depth plane is all wall with equal z', () => {
   assert.ok(s.pos[2] < 0);
 });
 
-test('floor-like gradient is mostly up', () => {
+/** Inverse depth, as the model gives it, of a level floor `height` below a level camera (far wall above it). */
+function floorDepth(height) {
+  const ty = Math.tan(base.fovY / 2), invFar = 1 / base.far, invRange = 1 / base.near - invFar;
   const d = new Float32Array(W * H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) d[y * W + x] = y / (H - 1);
-  const s = depthToVoxels(d, W, H, rgba(() => [0, 0, 0]), base);
-  let up = 0;
-  for (let i = 0; i < s.count; i++) if (s.kind[i] === KIND.UP) up++;
-  assert.ok(up / s.count > 0.5, `up ${up}/${s.count}`);
+  for (let y = 0; y < H; y++) {
+    const v = 1 - 2 * y / (H - 1); // +1 top row, -1 bottom row
+    const inv = Math.max(invFar, -v * ty / height); // 1 / distance along -z to the floor, capped at the far wall
+    for (let x = 0; x < W; x++) d[y * W + x] = (inv - invFar) / invRange;
+  }
+  return d;
+}
+
+test('a real floor plane in inverse depth is flat and up-facing', () => {
+  const height = 0.3;
+  const s = depthToVoxels(floorDepth(height), W, H, rgba(() => [0, 0, 0]), base);
+  let floor = 0, up = 0, level = 0;
+  for (let i = 0; i < s.count; i++) {
+    if (-s.pos[i * 3 + 2] > base.far * 0.8) continue; // the far wall and the seam with it
+    floor++;
+    if (s.kind[i] === KIND.UP) up++;
+    if (Math.abs(s.pos[i * 3 + 1] + height) < 0.02) level++;
+  }
+  assert.ok(floor > s.count * 0.3, `floor ${floor}/${s.count}`);
+  assert.ok(up / floor >= 0.7, `up ${up}/${floor}`);
+  assert.ok(level / floor >= 0.9, `level ${level}/${floor}`);
+});
+
+test('normals are unit length and face the camera', () => {
+  const s = depthToVoxels(floorDepth(0.3), W, H, rgba(() => [0, 0, 0]), base);
+  assert.equal(s.normal.length, s.count * 3);
+  for (let i = 0; i < s.count; i++) {
+    const n = s.normal.subarray(i * 3, i * 3 + 3), p = s.pos.subarray(i * 3, i * 3 + 3);
+    assert.ok(Math.abs(Math.hypot(n[0], n[1], n[2]) - 1) < 1e-5);
+    assert.ok(n[0] * p[0] + n[1] * p[1] + n[2] * p[2] <= 1e-6);
+  }
+});
+
+test('edges flag a depth step and nothing else', () => {
+  const d = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) d[y * W + x] = x < W / 2 ? 0.2 : 0.8;
+  const s = depthToVoxels(d, W, H, rgba(() => [0, 0, 0]), { ...base, budget: W * H });
+  assert.equal(s.edge.length, s.count);
+  for (let i = 0; i < s.count; i++) {
+    const x = i % W;
+    assert.equal(s.edge[i], x === W / 2 - 1 || x === W / 2 ? 1 : 0, `column ${x}`);
+  }
+  const flat = depthToVoxels(new Float32Array(W * H).fill(0.5), W, H, rgba(() => [0, 0, 0]), base);
+  assert.ok(flat.edge.every((v) => v === 0));
 });
 
 test('count respects budget, colours copied, mirror flips x', () => {
@@ -137,7 +178,7 @@ test('axes: top-left is x<0,y>0; centre is on the axis at the expected distance'
   const opts = { ...base, budget: n * n };
   const s = depthToVoxels(d, n, n, img, opts);
   assert.equal(s.count, n * n);
-  const dist = base.near + (1 - dd) * (base.far - base.near);
+  const dist = 1 / (1 / base.far + dd * (1 / base.near - 1 / base.far));
   assert.ok(s.pos[0] < 0 && s.pos[1] > 0);
   const c = ((n - 1) / 2 * n + (n - 1) / 2) * 3;
   assert.ok(Math.abs(s.pos[c]) < 1e-5 && Math.abs(s.pos[c + 1]) < 1e-5);
@@ -164,7 +205,7 @@ test('size is the sample pixel footprint at each depth', () => {
   const run = (v, budget) => depthToVoxels(new Float32Array(W * H).fill(v), W, H, rgba(() => [0, 0, 0]), { ...base, budget });
   for (const [budget, stride] of [[W * H, 1], [1000, 3]]) {
     const s = run(0.5, budget);
-    const expected = (near + 0.5 * (far - near)) * 2 * Math.tan(base.fovY / 2) * stride / (H - 1);
+    const expected = (1 / (1 / far + 0.5 * (1 / near - 1 / far))) * 2 * Math.tan(base.fovY / 2) * stride / (H - 1);
     assert.equal(s.size.length, s.count);
     for (let i = 0; i < s.count; i++) assert.ok(Math.abs(s.size[i] - expected) < 1e-6, `size ${s.size[i]} != ${expected}`);
   }
