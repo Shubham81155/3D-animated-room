@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import { vortexPoint } from './vortex.js';
-import { skinColor } from './skins.js';
+import { skinColor, neonColor } from './skins.js';
 
 const MAX_DELAY = 0.8;
 const FLIGHT = 2.2;
 const TOTAL = MAX_DELAY + FLIGHT;
 const TWO_PI = Math.PI * 2;
+const LIGHT = new THREE.Vector3(0.3, 0.6, 1).normalize(); // for the baked surface shading
+const FOG = 0.4;            // how much the farthest surface is dimmed
+const OUTLINE = 0.55;       // brightness of outline voxels outside cyberpunk
+const NEON_GAIN = 2.2;
 const easeInOutCubic = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
 
 /**
@@ -13,8 +17,9 @@ const easeInOutCubic = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2
  * @param {THREE.Scene} scene
  * @param {number} budget max instances
  * @param {number} cell cube edge length (world units), used when the surface has no per-voxel `size`
+ * @param {{near:number, far:number}} [range] distances over which the worlds dim with depth
  */
-export function createVoxelMorph(scene, budget, cell) {
+export function createVoxelMorph(scene, budget, cell, { near = 1, far = 6 } = {}) {
   const geo = new THREE.BoxGeometry(1, 1, 1);
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.05 });
   // Colours above 1.0 (neon voxels) also feed the emissive term, as in transition.js.
@@ -42,6 +47,9 @@ export function createVoxelMorph(scene, budget, cell) {
   const delays = new Float32Array(budget);
   const edges = new Float32Array(budget);        // cube edge length per instance
   const camCol = new Float32Array(budget * 3);   // camera colours, linear
+  const basis = new Float32Array(budget * 9);    // rotation turning each cube to face the camera: right, up, front
+  const tone = new Float32Array(budget);         // picture brightness relative to its mean
+  const shade = new Float32Array(budget);        // surface direction and distance shading
   const skinCache = new Map();                    // theme -> Float32Array linear colours
   const fromCol = new Float32Array(budget * 3);   // colours at start of a morph
   const toCol = new Float32Array(budget * 3);     // colours at end of a morph
@@ -60,11 +68,33 @@ export function createVoxelMorph(scene, budget, cell) {
     for (let i = 0; i < count; i++) { cx += p[i * 3]; cy += p[i * 3 + 1]; cz += p[i * 3 + 2]; }
     const n = Math.max(1, count);
     center[0] = cx / n; center[1] = cy / n; center[2] = cz / n;
+    let mean = 0;
     for (let i = 0; i < count; i++) {
-      edges[i] = surface.size ? surface.size[i] * 1.1 : cell;
-      tmpC.setHex(surface.color[i]);
+      tmpC.setHex(surface.color[i]); // converts to linear light
       camCol[i * 3] = tmpC.r; camCol[i * 3 + 1] = tmpC.g; camCol[i * 3 + 2] = tmpC.b;
+      mean += luminance(i);
     }
+    mean = mean / n || 1;
+    const nr = surface.normal;
+    for (let i = 0; i < count; i++) {
+      faceCamera(i, p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
+      tone[i] = THREE.MathUtils.clamp(0.25 + 1.5 * luminance(i) / mean, 0.25, 1.8);
+      const lit = nr ? Math.max(0, nr[i * 3] * LIGHT.x + nr[i * 3 + 1] * LIGHT.y + nr[i * 3 + 2] * LIGHT.z) : 1;
+      const depth = THREE.MathUtils.clamp((-p[i * 3 + 2] - near) / (far - near || 1), 0, 1);
+      shade[i] = (0.55 + 0.45 * lit) * (1 - FOG * depth);
+      edges[i] = surface.size ? surface.size[i] * 1.1 : cell;
+    }
+  }
+
+  const luminance = (i) => 0.2126 * camCol[i * 3] + 0.7152 * camCol[i * 3 + 1] + 0.0722 * camCol[i * 3 + 2];
+
+  /** Basis of a cube whose front face looks back at the camera (the origin), so no side faces show as seams. */
+  function faceCamera(i, x, y, z) {
+    const len = Math.hypot(x, y, z);
+    const fx = len ? -x / len : 0, fy = len ? -y / len : 0, fz = len ? -z / len : 1;
+    const rl = Math.hypot(fz, fx) || 1;
+    const rx = fz / rl, rz = -fx / rl; // right = world up × front
+    basis.set([rx, 0, rz, fy * rz, fz * rx - fx * rz, -fy * rx, fx, fy, fz], i * 9);
   }
 
   function skinColours(theme) {
@@ -74,12 +104,18 @@ export function createVoxelMorph(scene, budget, cell) {
     const p = surface.pos, kind = surface.kind;
     const neon = theme === 'cyberpunk';
     for (let i = 0; i < count; i++) {
-      const hex = skinColor(theme, kind[i], p[i * 3], p[i * 3 + 1], p[i * 3 + 2], i);
-      tmpC.setHex(hex);
-      let k = 1;
-      if (neon) {
-        const mx = Math.max(tmpC.r, tmpC.g, tmpC.b), mn = Math.min(tmpC.r, tmpC.g, tmpC.b);
-        if (mx > 0.6 && mx - mn > 0.5) k = 2.2; // neon accents glow
+      const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2];
+      const outline = surface.edge ? surface.edge[i] : 0;
+      let k;
+      if (neon && outline) {
+        tmpC.setHex(neonColor(x, y, z));
+        k = NEON_GAIN; // above 1: glows
+      } else {
+        // seed 0: colours come in coherent ~10 cm patches, so the picture's own tones carry the shapes
+        tmpC.setHex(skinColor(theme, kind[i], x, y, z, 0));
+        k = tone[i] * shade[i] * (outline ? OUTLINE : 1);
+        const mx = Math.max(tmpC.r, tmpC.g, tmpC.b);
+        if (mx * k > 1) k = 1 / mx; // only neon may exceed 1, which would make it glow
       }
       a[i * 3] = tmpC.r * k; a[i * 3 + 1] = tmpC.g * k; a[i * 3 + 2] = tmpC.b * k;
     }
@@ -87,14 +123,23 @@ export function createVoxelMorph(scene, budget, cell) {
     return a;
   }
 
+  /** Writes the rotation and size of instance i: its camera-facing basis, spun by (cs, sn) about its own up axis. */
+  function orient(i, size, cs, sn) {
+    const o = i * 16, b = i * 9;
+    for (let a = 0; a < 3; a++) {
+      const r = basis[b + a], f = basis[b + 6 + a];
+      m[o + a] = (cs * r - sn * f) * size;
+      m[o + 4 + a] = basis[b + 3 + a] * size;
+      m[o + 8 + a] = (sn * r + cs * f) * size;
+    }
+  }
+
   function writeSettled(colSrc, scale) {
     const p = surface.pos;
     for (let i = 0; i < count; i++) {
       const o = i * 16, i3 = i * 3;
-      const d = edges[i] * scale;
-      m[o] = d; m[o + 1] = 0; m[o + 2] = 0; m[o + 3] = 0;
-      m[o + 4] = 0; m[o + 5] = d; m[o + 6] = 0; m[o + 7] = 0;
-      m[o + 8] = 0; m[o + 9] = 0; m[o + 10] = d; m[o + 11] = 0;
+      orient(i, edges[i] * scale, 1, 0);
+      m[o + 3] = 0; m[o + 7] = 0; m[o + 11] = 0;
       m[o + 12] = p[i3]; m[o + 13] = p[i3 + 1]; m[o + 14] = p[i3 + 2]; m[o + 15] = 1;
       cols[i3] = colSrc[i3]; cols[i3 + 1] = colSrc[i3 + 1]; cols[i3 + 2] = colSrc[i3 + 2];
     }
@@ -176,10 +221,7 @@ export function createVoxelMorph(scene, budget, cell) {
         const e = easeInOutCubic(p);
         const edge = edges[i];
         if (dissolving) {
-          const s = edge * (1 - e);
-          m[o] = s; m[o + 1] = 0; m[o + 2] = 0;
-          m[o + 4] = 0; m[o + 5] = s; m[o + 6] = 0;
-          m[o + 8] = 0; m[o + 9] = 0; m[o + 10] = s;
+          orient(i, edge * (1 - e), 1, 0);
           m[o + 12] = pos[i3]; m[o + 13] = pos[i3 + 1]; m[o + 14] = pos[i3 + 2];
         } else {
           tmpFrom[0] = tmpTo[0] = pos[i3];
@@ -187,9 +229,7 @@ export function createVoxelMorph(scene, budget, cell) {
           tmpFrom[2] = tmpTo[2] = pos[i3 + 2];
           vortexPoint(out, tmpFrom, tmpTo, center, e);
           const ang = (1 - e) * TWO_PI, cs = Math.cos(ang), sn = Math.sin(ang);
-          m[o] = cs * edge; m[o + 1] = 0; m[o + 2] = -sn * edge;
-          m[o + 4] = 0; m[o + 5] = edge; m[o + 6] = 0;
-          m[o + 8] = sn * edge; m[o + 9] = 0; m[o + 10] = cs * edge;
+          orient(i, edge, cs, sn);
           m[o + 12] = out[0]; m[o + 13] = out[1]; m[o + 14] = out[2];
         }
         cols[i3] = fromCol[i3] + (toCol[i3] - fromCol[i3]) * e;
