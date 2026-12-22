@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>morph test</title>
+<style>
+ html,body{margin:0;height:100%;background:#222;overflow:hidden;font:14px system-ui;color:#fff}
+ #hud{position:fixed;left:8px;top:8px;background:#000a;padding:6px 10px;border-radius:6px;z-index:2}
+ #depthOut{position:fixed;right:8px;top:8px;background:#000a;padding:6px;border-radius:6px;z-index:2}
+ canvas.d{display:block;border:1px solid #888;margin-top:4px}
+</style>
+<script type="importmap">
+{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+ "@huggingface/transformers":"https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.js"
+}}
+</script></head>
+<body>
+<div id="hud">keys: 1 minecraft · 2 medieval · 3 cyberpunk · 4 ocean · 0 dissolve
+ <button id="depthBtn">depth test</button> <span id="state"></span></div>
+<div id="depthOut"></div>
+<script type="module">
+import * as THREE from 'three';
+import { createVoxelMorph } from './src/mr/voxel-morph.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(1);
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x303038);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 50);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
+const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(2, 4, 2); scene.add(dl);
+
+// synthetic surface: floor (y=-1.2), back wall (z=-6), a box
+const cell = 0.2, pos = [], color = [], kind = [];
+const add = (x, y, z, c, k) => { pos.push(x, y, z); color.push(c); kind.push(k); };
+for (let x = -4; x <= 4; x += cell) for (let z = -6; z <= -1; z += cell) add(x, -1.2, z, ((x * 5 | 0) + (z * 5 | 0)) & 1 ? 0x9a8f80 : 0x8a7f70, 0);
+for (let x = -4; x <= 4; x += cell) for (let y = -1.2; y <= 2.6; y += cell) add(x, y, -6, 0xc9c2b4, 1);
+for (let x = -0.8; x <= 0.8; x += cell) for (let z = -4.4; z <= -3; z += cell) { add(x, -0.2, z, 0x6a8fbf, 0); }
+for (let y = -1.2; y <= -0.2; y += cell) for (let x = -0.8; x <= 0.8; x += cell) { add(x, y, -3, 0x4a6fa0, 1); }
+const surface = { pos: Float32Array.from(pos), color: Uint32Array.from(color), kind: Uint8Array.from(kind), count: kind.length };
+const morph = createVoxelMorph(scene, 6000, cell);
+morph.setSurface(surface);
+window.__morph = morph; window.__count = surface.count;
+// first-person style: camera at origin looking -z; show() from reality starts with camera colours (seamless)
+const map = { 1: 'minecraft', 2: 'medieval', 3: 'cyberpunk', 4: 'ocean' };
+addEventListener('keydown', (e) => {
+  if (e.key === '0') morph.dissolve(() => log('dissolved'));
+  else if (map[e.key]) morph.show(map[e.key], () => log('done ' + map[e.key]));
+});
+const stateEl = document.getElementById('state');
+function log(s) { stateEl.textContent = s; window.__last = s; }
+window.__ready = true;
+let last = performance.now();
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  morph.update(window.__fixedDt || dt);
+  stateEl.textContent = morph.current + (morph.busy ? ' (busy)' : '') + ' · ' + (window.__last || '');
+  renderer.render(scene, camera);
+});
+
+// depth test
+document.getElementById('depthBtn').onclick = async () => {
+  const out = document.getElementById('depthOut');
+  out.textContent = 'loading model…';
+  window.__depth = 'running';
+  try {
+    const src = document.createElement('canvas'); src.width = 512; src.height = 384;
+    const g = src.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, 0, 384); grad.addColorStop(0, '#9ab'); grad.addColorStop(0.5, '#cba'); grad.addColorStop(1, '#654');
+    g.fillStyle = grad; g.fillRect(0, 0, 512, 384);
+    g.fillStyle = '#356'; g.fillRect(180, 150, 150, 170);
+    g.fillStyle = '#c33'; g.beginPath(); g.arc(400, 300, 50, 0, 7); g.fill();
+    g.fillStyle = '#eee'; g.fillRect(40, 60, 110, 90);
+    const { loadDepth } = await import('./src/mr/depth.js');
+    const t0 = performance.now();
+    const d = await loadDepth((p) => { if (p.status === 'progress') out.textContent = 'loading ' + (p.file || '') + ' ' + Math.round(p.progress || 0) + '%'; });
+    const tLoad = performance.now() - t0;
+    const t1 = performance.now(); const r1 = await d.estimate(src); const tFirst = performance.now() - t1;
+    const t2 = performance.now(); const r2 = await d.estimate(src); const tSecond = performance.now() - t2;
+    const cv = document.createElement('canvas'); cv.className = 'd'; cv.width = r2.w; cv.height = r2.h;
+    const cg = cv.getContext('2d'), im = cg.createImageData(r2.w, r2.h);
+    let mn = 1, mx = 0;
+    for (let i = 0; i < r2.data.length; i++) { const v = r2.data[i]; mn = Math.min(mn, v); mx = Math.max(mx, v); const b = v * 255; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = b; im.data[i * 4 + 3] = 255; }
+    cg.putImageData(im, 0, 0);
+    cv.style.width = '256px';
+    out.textContent = '';
+    out.append(`backend=${d.backend} dtype=${d.dtype} luma=${r2.stats.lumaMean.toFixed(0)}±${r2.stats.lumaStd.toFixed(0)} rgba=${r2.rgba.length === r2.w * r2.h * 4} load=${tLoad | 0}ms first=${tFirst | 0}ms second=${tSecond | 0}ms size=${r2.w}x${r2.h} min=${mn.toFixed(2)} max=${mx.toFixed(2)}`, cv);
+    window.__loader = d; window.__src = src;
+    window.__depth = { backend: d.backend, dtype: d.dtype, stats: r2.stats, rgbaOk: r2.rgba.length === r2.w * r2.h * 4, tLoad, tFirst, tSecond, w: r2.w, h: r2.h, mn, mx };
+  } catch (e) { out.textContent = 'ERROR ' + e; window.__depth = { error: String(e && e.stack || e) }; }
+};
+</script></body></html>

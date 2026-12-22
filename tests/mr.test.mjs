@@ -158,3 +158,16 @@ test('medieval: tapestry on walls, wood on ceiling, stone on floor', () => {
   assert.ok(new Set([0x6b4a2b, 0x5a3d22, 0x7a5532]).has(skinColor('medieval', KIND.DOWN, 1, 2, 3, 1)));
   assert.ok(new Set([0x6e6a64, 0x7c7771, 0x5f5b55]).has(skinColor('medieval', KIND.UP, 1, 2, 3, 1)));
 });
+
+test('size is the sample pixel footprint at each depth', () => {
+  const near = base.near, far = base.far;
+  const run = (v, budget) => depthToVoxels(new Float32Array(W * H).fill(v), W, H, rgba(() => [0, 0, 0]), { ...base, budget });
+  for (const [budget, stride] of [[W * H, 1], [1000, 3]]) {
+    const s = run(0.5, budget);
+    const expected = (near + 0.5 * (far - near)) * 2 * Math.tan(base.fovY / 2) * stride / (H - 1);
+    assert.equal(s.size.length, s.count);
+    for (let i = 0; i < s.count; i++) assert.ok(Math.abs(s.size[i] - expected) < 1e-6, `size ${s.size[i]} != ${expected}`);
+  }
+  assert.ok(run(0.2, 1000).size[0] > run(0.8, 1000).size[0]); // smaller d = farther = bigger
+});
+
