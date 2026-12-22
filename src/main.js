@@ -67,9 +67,9 @@ function start() {
 
   // Lighting + voxel room
   scene.add(new THREE.HemisphereLight(0xbcc8ff, 0x403020, 0.6));
-  const warm = new THREE.PointLight(0xffc890, 25, 0, 2);
-  warm.position.set(0, 3.2, -1);
-  scene.add(warm);
+  const warmLight = new THREE.PointLight(0xffc890, 25, 0, 2);
+  warmLight.position.set(0, 3.2, -1);
+  scene.add(warmLight);
   const fill = new THREE.PointLight(0x9fb4ff, 8, 0, 2);
   fill.position.set(0, 1, 5);
   scene.add(fill);
