@@ -6,100 +6,168 @@ const VOSK_URL = 'https://cdn.jsdelivr.net/npm/vosk-browser@0.0.8/dist/vosk.js';
 // onText always receives the single command word.
 const SPOKEN_AS = { cyberpunk: 'cyber punk', remap: 're map' };
 
+const BATCH = 4096; // samples per message to the recogniser
+const LOAD_TIMEOUT_MS = 60000;
+const HEARD_MS = 300;
+
 const WORKLET_SRC = `
 class Tap extends AudioWorkletProcessor {
+  constructor() { super(); this.buf = new Float32Array(${BATCH}); this.n = 0; }
   process(inputs) {
     const ch = inputs[0] && inputs[0][0];
-    if (ch && ch.length) this.port.postMessage(ch.slice(0));
+    if (!ch) return true;
+    for (let i = 0; i < ch.length; i++) {
+      this.buf[this.n++] = ch[i];
+      if (this.n === this.buf.length) {
+        this.port.postMessage(this.buf, [this.buf.buffer]);
+        this.buf = new Float32Array(${BATCH});
+        this.n = 0;
+      }
+    }
     return true;
   }
 }
 registerProcessor('vosk-tap', Tap);`;
 
-export async function startVoice({ modelUrl, words, onText, onState }) {
+// Returns Promise<{stop()}>. The promise itself also has stop(), to cancel while loading.
+// Failures are reported through onState('error', message); the promise does not reject.
+export function startVoice({ modelUrl, words, onText, onState }) {
   const state = (s, msg) => { try { onState && onState(s, msg); } catch (e) { console.error(e); } };
   let stopped = false;
-  let model, recognizer, stream, ctx, node, source;
+  let model, stream, ctx, node, source, loadTimer, heardTimer, cancel;
+  const cancelled = new Promise((resolve) => { cancel = resolve; });
 
   const stop = () => {
+    if (stopped) return;
     stopped = true;
-    try { node && (node.port ? (node.port.onmessage = null) : (node.onaudioprocess = null)); } catch (e) {}
+    cancel();
+    clearTimeout(loadTimer);
+    clearTimeout(heardTimer);
+    try { if (node) { if (node.port) node.port.onmessage = null; else node.onaudioprocess = null; } } catch (e) {}
     try { source && source.disconnect(); } catch (e) {}
     try { node && node.disconnect(); } catch (e) {}
     try { stream && stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
-    try { ctx && ctx.close(); } catch (e) {}
-    try { recognizer && recognizer.remove(); } catch (e) {}
-    try { model && model.terminate(); } catch (e) {}
+    try { ctx && ctx.close().catch(() => {}); } catch (e) {}
+    // Killing the worker frees the model and recogniser, even mid-load.
+    try { model && model.worker.terminate(); } catch (e) {}
   };
 
-  const fail = (msg) => { stop(); state('error', msg); return { stop }; };
+  // Stop everything and report one error; later failures are ignored.
+  const die = (msg, detail) => {
+    if (stopped) return;
+    stop();
+    state('error', detail ? `${msg} (${detail})` : msg);
+  };
 
-  state('loading', 'Loading the on-device voice model…');
-
-  // Microphone first, so permission problems show up before the big download.
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    return fail('Voice needs a secure page (https or localhost) and a browser with microphone support.');
-  }
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+  // Vosk.createModel() never settles on a failed download, so drive the Model directly.
+  const loadModel = (Vosk, url) => new Promise((resolve, reject) => {
+    const m = new Vosk.Model(url);
+    model = m;
+    let loaded = false;
+    const failed = (detail) => {
+      if (loaded) return die('The voice engine stopped working.', detail);
+      clearTimeout(loadTimer);
+      reject(new Error(detail || 'unknown error'));
+    };
+    loadTimer = setTimeout(() => failed('timed out'), LOAD_TIMEOUT_MS);
+    m.on('load', (msg) => {
+      if (!msg.result) return failed('the engine could not read it');
+      loaded = true;
+      clearTimeout(loadTimer);
+      resolve(m);
     });
-  } catch (e) {
-    const name = e && e.name;
-    if (name === 'NotAllowedError' || name === 'SecurityError') return fail('Microphone access was denied. Allow the microphone and try again.');
-    if (name === 'NotFoundError' || name === 'OverconstrainedError') return fail('No microphone was found on this device.');
-    return fail('The microphone could not be opened: ' + ((e && e.message) || name || 'unknown error'));
-  }
+    m.on('error', (msg) => failed(msg.error));
+    m.worker.onerror = (e) => failed(e.message || 'worker crashed');
+  });
 
-  try {
-    await import(VOSK_URL);
-    const Vosk = globalThis.Vosk;
-    if (!Vosk) throw new Error('vosk-browser did not load');
-    model = await Vosk.createModel(modelUrl);
-  } catch (e) {
-    return fail('The voice model failed to load (' + modelUrl + '). Run scripts/get_models.py and check your connection.');
-  }
-  if (stopped) return { stop };
+  const run = async () => {
+    state('loading', 'Loading the on-device voice model…');
 
-  try {
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
-    if (ctx.state === 'suspended') await ctx.resume();
-    const grammar = JSON.stringify([...words.map((w) => SPOKEN_AS[w] || w), '[unk]']);
-    recognizer = new model.KaldiRecognizer(ctx.sampleRate, grammar);
-    recognizer.on('result', (m) => {
-      let text = ((m.result && m.result.text) || '').trim();
-      for (const [word, spoken] of Object.entries(SPOKEN_AS)) text = text.replaceAll(spoken, word);
-      if (!text || text === '[unk]' || stopped) return;
-      state('heard', text);
-      onText && onText(text);
-      state('listening');
-    });
-    recognizer.on('error', () => { if (!stopped) state('error', 'Voice recognition hit an error.'); });
+    // Microphone first, so permission problems show up before the big download.
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return die('Voice needs a secure page (https or localhost) and a browser with microphone support.');
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      });
+    } catch (e) {
+      const name = e && e.name;
+      if (name === 'NotAllowedError' || name === 'SecurityError') return die('Microphone access was denied. Allow the microphone and try again.');
+      if (name === 'NotFoundError' || name === 'OverconstrainedError') return die('No microphone was found on this device.');
+      return die('The microphone could not be opened.', (e && e.message) || name);
+    }
+    if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+    stream.getAudioTracks()[0].addEventListener('ended', () => die('The microphone was disconnected.'));
 
-    source = ctx.createMediaStreamSource(stream);
-    const feed = (f32) => { if (!stopped) { try { recognizer.acceptWaveformFloat(f32, ctx.sampleRate); } catch (e) { console.error('acceptWaveform failed', e); } } };
-    let usedWorklet = false;
-    if (ctx.audioWorklet) {
-      try {
+    let Vosk;
+    try {
+      await Promise.race([import(VOSK_URL), cancelled]);
+      if (stopped) return;
+      Vosk = globalThis.Vosk;
+      if (!Vosk) throw new Error('vosk-browser did not load');
+    } catch (e) {
+      return die('The voice engine failed to load (network?).', e && e.message);
+    }
+
+    try {
+      await Promise.race([loadModel(Vosk, new URL(modelUrl, location.href).href), cancelled]);
+    } catch (e) {
+      return die(`The voice model failed to load (${modelUrl}). Run python scripts/get_models.py.`, e && e.message);
+    }
+    if (stopped) return;
+
+    try {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') await Promise.race([ctx.resume(), cancelled]);
+      if (stopped) return;
+      const grammar = JSON.stringify([...words.map((w) => SPOKEN_AS[w] || w), '[unk]']);
+      const recognizer = new model.KaldiRecognizer(ctx.sampleRate, grammar);
+      recognizer.on('result', (m) => {
+        let text = ((m.result && m.result.text) || '').trim();
+        for (const [word, spoken] of Object.entries(SPOKEN_AS)) text = text.replaceAll(spoken, word);
+        if (!text || text === '[unk]' || stopped) return;
+        clearTimeout(heardTimer);
+        state('heard', text);
+        heardTimer = setTimeout(() => state('listening'), HEARD_MS);
+        onText && onText(text);
+      });
+      recognizer.on('error', (m) => die('Voice recognition hit an error.', m && m.error));
+
+      source = ctx.createMediaStreamSource(stream);
+      const feed = (f32) => {
+        if (stopped) return;
+        try { recognizer.acceptWaveformFloat(f32, ctx.sampleRate); } catch (e) { die('Voice recognition hit an error.', e && e.message); }
+      };
+      let usedWorklet = false;
+      if (ctx.audioWorklet) {
         const url = URL.createObjectURL(new Blob([WORKLET_SRC], { type: 'application/javascript' }));
-        await ctx.audioWorklet.addModule(url);
-        URL.revokeObjectURL(url);
-        node = new AudioWorkletNode(ctx, 'vosk-tap', { numberOfOutputs: 0 });
-        node.port.onmessage = (ev) => feed(ev.data);
+        try {
+          await Promise.race([ctx.audioWorklet.addModule(url), cancelled]);
+          if (stopped) return;
+          node = new AudioWorkletNode(ctx, 'vosk-tap', { numberOfOutputs: 0 });
+          node.port.onmessage = (ev) => feed(ev.data);
+          source.connect(node);
+          usedWorklet = true;
+        } catch (e) {
+          node = null;
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
+      if (stopped) return;
+      if (!usedWorklet) {
+        node = ctx.createScriptProcessor(BATCH, 1, 1);
+        node.onaudioprocess = (ev) => feed(new Float32Array(ev.inputBuffer.getChannelData(0)));
         source.connect(node);
-        usedWorklet = true;
-      } catch (e) { node = null; }
+        node.connect(ctx.destination); // ScriptProcessor must be connected to run; output is silent
+      }
+    } catch (e) {
+      return die('Voice recognition could not start.', e && e.message);
     }
-    if (!usedWorklet) {
-      node = ctx.createScriptProcessor(4096, 1, 1);
-      node.onaudioprocess = (ev) => feed(new Float32Array(ev.inputBuffer.getChannelData(0)));
-      source.connect(node);
-      node.connect(ctx.destination); // ScriptProcessor must be connected to run; output is silent
-    }
-  } catch (e) {
-    return fail('Voice recognition could not start: ' + ((e && e.message) || 'unknown error'));
-  }
 
-  state('listening');
-  return { stop };
+    state('listening');
+  };
+
+  return Object.assign(run().then(() => ({ stop })), { stop });
 }
