@@ -7,10 +7,10 @@ A glowing orb transforms a voxel room between themed worlds (Minecraft → Medie
 No build step. Serve the folder and open it in a browser:
 
 ```
-python -m http.server 8000
+python serve.py
 ```
 
-Then visit http://localhost:8000/
+Then visit http://localhost:8000/ (`serve.py` listens on this computer only). It needs Python 3.8+; on Windows use `py serve.py` if `python` opens the Microsoft Store.
 
 Three.js (0.170.0) is loaded from the jsdelivr CDN via an importmap, so you need network access on first load.
 
@@ -44,7 +44,9 @@ python serve.py                # serves the folder on port 8000
 
 `serve.py` listens on this computer only (localhost). Add `--lan` to expose it to your network; anyone on that network can then fetch the files in this folder.
 
-Open http://localhost:8000/ar.html, press **Start**, allow camera and microphone, and hold still while the room is mapped.
+Open http://localhost:8000/ar.html in Chrome or Edge, press **Start**, allow camera and microphone, and hold still while the room is mapped.
+
+The first Start downloads the depth model (about 50 MB with WebGPU, about 27 MB on WASM; up to about 100 MB on a GPU without 16-bit float support), so the first mapping can take about a minute.
 
 Say `orb` followed by one of:
 
@@ -57,7 +59,7 @@ Say `orb` followed by one of:
 
 A command spoken during mapping or a transformation is ignored and shown as `BUSY`.
 
-**Privacy:** camera and microphone data are processed in your browser and are never uploaded. The network is used only to download libraries from the jsdelivr CDN and the depth model from the Hugging Face hub (cached by the browser afterwards).
+**Privacy:** camera and microphone data are processed in your browser and are never uploaded. The network is used only to download libraries from the jsdelivr CDN and the depth model from the Hugging Face hub (cached by the browser afterwards). `scripts/get_models.py` downloads the voice model once from alphacephei.com.
 
 **Options:** `?fov=55` sets the assumed vertical field of view in degrees (default 45 on desktop; it changes the 3D shape of the swirl, not where voxels sit on the picture). `?debug` adds keys: `1`–`4` worlds, `0` reality, `R` remap, `N`/`B` next/back.
 
