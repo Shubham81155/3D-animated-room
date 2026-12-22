@@ -110,3 +110,51 @@ test('vortexPoint endpoints, no NaN, reuses out', () => {
   }
   assert.equal(out, ref);
 });
+
+test('budget 0 or fractional does not hang', () => {
+  const d = new Float32Array(W * H).fill(0.5);
+  const img = rgba(() => [0, 0, 0]);
+  assert.ok(depthToVoxels(d, W, H, img, { ...base, budget: 0 }).count <= 1);
+  assert.ok(depthToVoxels(d, W, H, img, { ...base, budget: -5 }).count <= 1);
+  assert.ok(depthToVoxels(d, W, H, img, { ...base, budget: 99.7 }).count <= 99);
+});
+
+test('NaN and out-of-range depth stay finite and within near..far', () => {
+  const d = new Float32Array(W * H);
+  for (let i = 0; i < d.length; i++) d[i] = i % 3 === 0 ? NaN : i % 3 === 1 ? 1.5 : -0.5;
+  const s = depthToVoxels(d, W, H, rgba(() => [0, 0, 0]), base);
+  for (let i = 0; i < s.count; i++) {
+    assert.ok(Number.isFinite(s.pos[i * 3]) && Number.isFinite(s.pos[i * 3 + 1]) && Number.isFinite(s.pos[i * 3 + 2]));
+    const z = -s.pos[i * 3 + 2];
+    assert.ok(z >= base.near - 1e-6 && z <= base.far + 1e-6, `z ${z}`);
+  }
+});
+
+test('axes: top-left is x<0,y>0; centre is on the axis at the expected distance', () => {
+  const n = 65, dd = 0.25;
+  const d = new Float32Array(n * n).fill(dd);
+  const img = new Uint8ClampedArray(n * n * 4);
+  const opts = { ...base, budget: n * n };
+  const s = depthToVoxels(d, n, n, img, opts);
+  assert.equal(s.count, n * n);
+  const dist = base.near + (1 - dd) * (base.far - base.near);
+  assert.ok(s.pos[0] < 0 && s.pos[1] > 0);
+  const c = ((n - 1) / 2 * n + (n - 1) / 2) * 3;
+  assert.ok(Math.abs(s.pos[c]) < 1e-5 && Math.abs(s.pos[c + 1]) < 1e-5);
+  assert.ok(Math.abs(s.pos[c + 2] + dist) < 1e-5);
+});
+
+test('ceiling-like gradient is mostly down', () => {
+  const d = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) d[y * W + x] = 1 - y / (H - 1);
+  const s = depthToVoxels(d, W, H, rgba(() => [0, 0, 0]), base);
+  let down = 0;
+  for (let i = 0; i < s.count; i++) if (s.kind[i] === KIND.DOWN) down++;
+  assert.ok(down / s.count > 0.5, `down ${down}/${s.count}`);
+});
+
+test('medieval: tapestry on walls, wood on ceiling, stone on floor', () => {
+  assert.ok(new Set([0x8a2f2f, 0x9c3a2e, 0x6e2230]).has(skinColor('medieval', KIND.WALL, 1, 2, 3, 1)));
+  assert.ok(new Set([0x6b4a2b, 0x5a3d22, 0x7a5532]).has(skinColor('medieval', KIND.DOWN, 1, 2, 3, 1)));
+  assert.ok(new Set([0x6e6a64, 0x7c7771, 0x5f5b55]).has(skinColor('medieval', KIND.UP, 1, 2, 3, 1)));
+});

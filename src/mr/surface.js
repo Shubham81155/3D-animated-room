@@ -5,7 +5,8 @@ export const KIND = { UP: 0, WALL: 1, DOWN: 2 };
  * (camera at origin looking -z). A pixel stride is chosen so count <= budget.
  */
 export function depthToVoxels(depth, w, h, rgba, opts) {
-  const { fovY, aspect, near, far, budget, mirror } = opts;
+  const { fovY, aspect, near, far, mirror } = opts;
+  const budget = Math.max(1, (opts.budget | 0) || 1);
   let s = Math.max(1, Math.ceil(Math.sqrt((w * h) / budget)));
   while (Math.ceil(w / s) * Math.ceil(h / s) > budget) s++;
   const gw = Math.ceil(w / s), gh = Math.ceil(h / s);
@@ -17,10 +18,11 @@ export function depthToVoxels(depth, w, h, rgba, opts) {
   const ty = Math.tan(fovY / 2), tx = ty * aspect, range = far - near;
   const sx = mirror ? -tx : tx;
   const ix = 2 / (w - 1 || 1), iy = 2 / (h - 1 || 1);
-  // Unproject pixel (px,py) into scratch P (module-free: closure over locals)
+  // Unproject pixel (px,py) into scratch P into the closure vars X,Y,Z (avoids per-point allocation)
   let X = 0, Y = 0, Z = 0;
   const proj = (px, py) => {
-    const d = depth[py * w + px];
+    let d = depth[py * w + px];
+    d = d > 1 ? 1 : d > 0 ? d : 0; // clamps; NaN -> 0
     const dist = near + (1 - d) * range;
     X = (px * ix - 1) * sx * dist;
     Y = -(py * iy - 1) * ty * dist;
