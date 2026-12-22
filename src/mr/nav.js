@@ -6,6 +6,7 @@ export const SPEED = 1.2;          // m/s
 export const GLIDE_S = 0.8;        // duration of the glide home
 export const PITCH_MAX = 1.2;      // rad
 export const MARGIN = 0.15;        // the walkable area ends this far inside the mapped voxels
+export const BACK = 1;             // m one can always step back from home
 const AWAY_M = 0.02, AWAY_RAD = Math.PI / 180;
 
 export const wrapAngle = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
@@ -13,7 +14,8 @@ export const easeInOut = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p +
 
 /**
  * Walkable rectangle from the voxel positions (xyz triples), as the centre and half extents
- * {cx, cz, x, z}. It always contains the origin, so the user can walk back.
+ * {cx, cz, x, z}. It always contains the origin, so the user can walk back, and BACK metres
+ * behind it.
  */
 export function voxelBounds(pos, count, margin = MARGIN) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -30,7 +32,8 @@ export function voxelBounds(pos, count, margin = MARGIN) {
     if (a > b) a = b = (lo + hi) / 2;
     return [Math.min(a, 0), Math.max(b, 0)];
   };
-  const [ax, bx] = range(x0, x1), [az, bz] = range(z0, z1);
+  const [ax, bx] = range(x0, x1), [az, far] = range(z0, z1);
+  const bz = Math.max(far, BACK);
   return { cx: (ax + bx) / 2, cz: (az + bz) / 2, x: (bx - ax) / 2, z: (bz - az) / 2 };
 }
 
@@ -43,9 +46,13 @@ export function walk(state, input, dt, box) {
   state.z += box.cz;
 }
 
-/** More than ~2 cm or ~1° from home: the live video no longer matches what is seen. */
-export function isAway({ x, z, yaw, pitch }) {
-  return Math.hypot(x, z) > AWAY_M || Math.abs(wrapAngle(yaw)) > AWAY_RAD || Math.abs(pitch) > AWAY_RAD;
+/**
+ * Whether the live video no longer matches what is seen: more than ~2 cm or ~1° from home, or,
+ * once away (`wasAway`), until back within half of that.
+ */
+export function isAway({ x, z, yaw, pitch }, wasAway = false) {
+  const k = wasAway ? 0.5 : 1;
+  return Math.hypot(x, z) > AWAY_M * k || Math.abs(wrapAngle(yaw)) > AWAY_RAD * k || Math.abs(pitch) > AWAY_RAD * k;
 }
 
 export function createGlide() {

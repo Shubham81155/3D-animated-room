@@ -57,7 +57,9 @@ Say `orb` followed by one of:
 | `reality` | dissolve back to the live picture |
 | `remap` | map the room again (after you or the camera moved) |
 
-A command spoken during mapping, a transformation or a glide home is ignored and shown as `BUSY`.
+Without voice, keys `1`–`4` pick minecraft, medieval, cyberpunk and ocean, and `0` returns to reality.
+
+A command spoken or keyed during mapping, a transformation or a glide home is ignored and shown as `BUSY`.
 
 ### Walking
 
@@ -69,12 +71,13 @@ You can walk **only while a themed world is shown**. In reality, and while mappi
 | mouse drag | look around (a click without dragging does nothing) |
 | `F` | toggle pointer lock for continuous mouse-look (`Esc` releases) |
 | `H` | glide home to the webcam's viewpoint |
+| `1`–`4`, `0` | worlds, reality |
 
-Once you leave the webcam's viewpoint, the live picture fades into the world's sky colour and fog; the parts the camera never saw are empty. You can walk as far as the mapped voxels reach. Changing from world to world keeps your position. `orb reality` and `orb remap` glide home first. There are no walking keys on touch devices; dragging looks around.
+Once you leave the webcam's viewpoint, the live picture fades into the world's sky colour and fog; the parts the camera never saw are empty. You can walk as far as the mapped voxels reach, and about a metre back from where you started. Stopping right next to the viewpoint settles you exactly on it. Changing from world to world keeps your position. `orb reality` and `orb remap` glide home first. There are no walking keys on touch devices; dragging looks around.
 
 **Privacy:** camera and microphone data are processed in your browser and are never uploaded. The network is used only to download libraries from the jsdelivr CDN and the depth model from the Hugging Face hub (cached by the browser afterwards). `scripts/get_models.py` downloads the voice model once from alphacephei.com.
 
-**Options:** `?fov=55` sets the assumed vertical field of view in degrees (default 45 on desktop; it changes the 3D shape of the swirl, not where voxels sit on the picture). `?debug` adds keys: `1`–`4` worlds, `0` reality, `R` remap, `N`/`B` next/back.
+**Options:** `?fov=55` sets the assumed vertical field of view in degrees (default 45 on desktop; it changes the 3D shape of the swirl, not where voxels sit on the picture). `?debug` adds keys: `R` remap, `N`/`B` next/back.
 
 **Limits**
 - One viewpoint: the room is mapped from a single picture, so walking shows only the surfaces the camera saw, and things have no backs. Keep the camera still and say `orb remap` after moving it.

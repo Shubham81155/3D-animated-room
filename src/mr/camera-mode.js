@@ -19,16 +19,15 @@ const NEAR = 1.2, FAR = 5; // distance of the nearest / farthest mapped surface
 const SETTLE_MS = 1500;    // "hold still" before the frame is taken (also lets auto-exposure settle)
 const ECHO_S = 1.5;
 const MAP_FAILED = "Couldn't map — add light and say 'orb remap'";
-const HELP = "Say 'orb' + minecraft, medieval, cyberpunk, ocean, reality, next, back or remap";
+const HELP = "Say 'orb' + minecraft, medieval, cyberpunk, ocean, reality, next, back or remap (keys 1–4, 0 reality)";
+const WALK_HINT = "Say 'orb minecraft' (or press 1–4) to walk";
 // What shows behind the voxels once the user has walked away from the webcam's pose.
 const SKY = { minecraft: 0x87b5ff, medieval: 0x3b2a45, cyberpunk: 0x160b38, ocean: 0x062a4f };
 const FOG_NEAR = 3, FOG_FAR = 10; // beyond the orb, which floats ~2.2 m ahead
 const FADE_S = 0.3;
 const walkHelp = (coarse) => (coarse ? 'Drag to look around' : 'WASD to walk · drag to look · H home · F mouse lock');
-const DEBUG_KEYS = {
-  Digit1: 'minecraft', Digit2: 'medieval', Digit3: 'cyberpunk', Digit4: 'ocean', Digit0: 'reality',
-  KeyR: 'remap', KeyN: 'next', KeyB: 'back',
-};
+const WORLD_KEYS = { Digit1: 'minecraft', Digit2: 'medieval', Digit3: 'cyberpunk', Digit4: 'ocean', Digit0: 'reality' };
+const DEBUG_KEYS = { KeyR: 'remap', KeyN: 'next', KeyB: 'back' };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Resolves after the current DOM changes are on screen (depth inference can block the main thread). */
@@ -114,7 +113,7 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
   let walker = null;
   let leaving = false;    // dissolving back to reality
   let away = false, fade = 0; // fade: 0 = live video, 1 = themed background
-  let walkHinted = false, hintTimer = 0;
+  let walkHinted = false, hintTimer = 0, blockedTimer = 0;
   const skyColor = new THREE.Color();
 
   // ---- walking ----
@@ -140,9 +139,17 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     setTimeout(() => say('walk', ''), 500);
   }
 
+  /** Explains why walking does nothing in reality. */
+  function showBlockedHint() {
+    if (!surface || mapping || morph.busy || walker.gliding || morph.current !== 'reality') return;
+    note('blocked', WALK_HINT);
+    clearTimeout(blockedTimer);
+    blockedTimer = setTimeout(() => say('blocked', ''), 5000);
+  }
+
   /** Swaps the video for the themed background and fog when away from home, and back. */
   function updateBackground(dt) {
-    const now = isAway(walker.state);
+    const now = isAway(walker.state, away);
     if (now !== away) {
       away = now;
       video.style.opacity = away ? '0' : '';
@@ -281,6 +288,7 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     if (theme !== 'reality' && !surface) { error('map', MAP_FAILED); return; }
     orb.setColor(theme === 'reality' ? 0xffffff : PALETTES[theme].orb);
     showFigure(false);
+    say('blocked', '');
     setSky(theme);
     leaving = theme === 'reality'; // no walking while the voxels dissolve into the video
     const arrived = () => {
@@ -340,16 +348,20 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     silhouette = createSilhouette(figure);
     figure.visible = false;
 
-    walker = createWalk({ camera, canvas: renderer.domElement, allowed: canWalk, onMove: fadeWalkHelp });
+    walker = createWalk({ camera, canvas: renderer.domElement, allowed: canWalk, onMove: fadeWalkHelp, onBlocked: showBlockedHint });
+    addEventListener('keydown', (e) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const cmd = WORLD_KEYS[e.code] || (debug && DEBUG_KEYS[e.code]);
+      if (cmd) command(cmd);
+    });
     addEventListener('resize', layout);
     video.addEventListener('resize', videoChanged);
     if (debug) {
-      addEventListener('keydown', (e) => { if (!e.repeat && DEBUG_KEYS[e.code]) command(DEBUG_KEYS[e.code]); });
       window.__camera = { command, morph, camera, get surface() { return surface; }, get busy() { return !ready || mapping || morph.busy || walker.gliding; } };
       window.__nav = {
         get x() { return camera.position.x; }, get y() { return camera.position.y; }, get z() { return camera.position.z; },
         get yaw() { return walker.state.yaw; }, get pitch() { return walker.state.pitch; },
-        get home() { return !isAway(walker.state); },
+        get home() { return !away; },
       };
     }
 

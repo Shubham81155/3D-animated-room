@@ -7,12 +7,12 @@ const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
 const POS = [-2, 0, -5, 3, 1, -1.2];
 const edges = (b) => [b.cx - b.x, b.cx + b.x, b.cz - b.z, b.cz + b.z];
 
-test('bounds shrink by the margin and stretch to include the origin', () => {
+test('bounds shrink by the margin, include the origin and reach 1 m behind it', () => {
   const [x0, x1, z0, z1] = edges(voxelBounds(POS, 2));
-  near(x0, -1.85); near(x1, 2.85); near(z0, -4.85); near(z1, 0);
+  near(x0, -1.85); near(x1, 2.85); near(z0, -4.85); near(z1, 1);
 });
 test('bounds of nothing or a sliver stay usable', () => {
-  assert.deepEqual(edges(voxelBounds([], 0)), [0, 0, 0, 0]);
+  assert.deepEqual(edges(voxelBounds([], 0)), [0, 0, 0, 1]);
   const [x0, x1] = edges(voxelBounds([1, 0, -2, 1.1, 0, -2], 2));
   near(x0, 0); near(x1, 1.05);
 });
@@ -23,9 +23,9 @@ test('walking is relative to yaw and clamped to the box', () => {
   near(s.x, 0); near(s.z, -SPEED);
   for (let i = 0; i < 100; i++) walk(s, { fx: 1, fz: 1 }, 0.1, box);
   near(s.x, 2.85); near(s.z, -4.85);
-  s.yaw = Math.PI; // turned round: forward is +z, up to the origin
+  s.yaw = Math.PI; // turned round: forward is +z, up to 1 m behind home
   for (let i = 0; i < 100; i++) walk(s, { fx: 0, fz: 1 }, 0.1, box);
-  near(s.z, 0);
+  near(s.z, 1);
 });
 test('away past ~2 cm or ~1 degree', () => {
   const home = { x: 0, z: 0, yaw: 0, pitch: 0 };
@@ -34,6 +34,13 @@ test('away past ~2 cm or ~1 degree', () => {
   assert.equal(isAway({ ...home, z: -0.03 }), true);
   assert.equal(isAway({ ...home, yaw: 0.02 }), true);
   assert.equal(isAway({ ...home, pitch: -0.02 }), true);
+});
+test('once away, home needs half the distance', () => {
+  const home = { x: 0, z: 0, yaw: 0, pitch: 0 };
+  assert.equal(isAway({ ...home, z: 0.015 }), false);
+  assert.equal(isAway({ ...home, z: 0.015 }, true), true);
+  assert.equal(isAway({ ...home, yaw: 0.012 }, true), true);
+  assert.equal(isAway({ ...home, x: 0.008, pitch: 0.008 }, true), false);
 });
 test('glide turns the short way and ends exactly at home', () => {
   const s = { x: 1, z: -2, yaw: 2 * Math.PI - 0.4, pitch: 0.5 };

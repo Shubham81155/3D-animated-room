@@ -4,6 +4,7 @@ import { voxelBounds, walk, wrapAngle, isAway, createGlide, startGlide, stepGlid
 
 const LOOK = 0.004;   // rad per dragged pixel
 const DRAG_PX = 5;    // a smaller movement is a click, which does nothing
+const SNAP_S = 0.3;   // idle this long next to home: settle exactly on it
 const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
 
 const typing = () => {
@@ -12,10 +13,11 @@ const typing = () => {
 };
 
 /**
- * @param {{camera, canvas: HTMLCanvasElement, allowed: () => boolean, onMove: () => void}} o
+ * @param {{camera, canvas: HTMLCanvasElement, allowed: () => boolean, onMove: () => void, onBlocked: () => void}} o
  *   allowed: whether the user may leave home right now (a themed world is shown, nothing is mapping).
+ *   onBlocked: the user tried to walk or look while not allowed to.
  */
-export function createWalk({ camera, canvas, allowed, onMove }) {
+export function createWalk({ camera, canvas, allowed, onMove, onBlocked }) {
   const state = { x: 0, z: 0, yaw: 0, pitch: 0 };
   const input = { fx: 0, fz: 0 };
   const held = new Set();
@@ -23,6 +25,7 @@ export function createWalk({ camera, canvas, allowed, onMove }) {
   const drag = { id: -1, x0: 0, y0: 0, x: 0, y: 0, moved: false };
   let box = voxelBounds([], 0);
   let gliding = false, arrive = null;
+  let idle = 0; // seconds without input
 
   camera.rotation.order = 'YXZ';
   canvas.style.touchAction = 'none';
@@ -34,7 +37,9 @@ export function createWalk({ camera, canvas, allowed, onMove }) {
     camera.rotation.set(state.pitch, state.yaw, 0);
   };
   function turn(dx, dy) {
-    if (gliding || !allowed() || (!dx && !dy)) return;
+    if (gliding || (!dx && !dy)) return;
+    if (!allowed()) { onBlocked(); return; }
+    idle = 0;
     state.yaw = wrapAngle(state.yaw - dx * LOOK);
     state.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, state.pitch - dy * LOOK));
     onMove();
@@ -60,6 +65,7 @@ export function createWalk({ camera, canvas, allowed, onMove }) {
     if (e.ctrlKey || e.metaKey || e.altKey || typing()) return;
     if (MOVE_KEYS.has(e.code)) held.add(e.code);
     if (e.repeat) return;
+    if ((MOVE_KEYS.has(e.code) || e.code === 'KeyF') && !allowed()) onBlocked();
     if (e.code === 'KeyH') {
       if (!gliding && allowed()) homeThen();
     } else if (e.code === 'KeyF') {
@@ -69,8 +75,15 @@ export function createWalk({ camera, canvas, allowed, onMove }) {
       }
     }
   });
-  addEventListener('keyup', (e) => held.delete(e.code));
+  // A context menu or the Meta key can swallow the keyup of a held key.
+  addEventListener('keyup', (e) => {
+    if (e.key === 'Meta') held.clear();
+    else held.delete(e.code);
+  });
+  addEventListener('contextmenu', () => held.clear());
   addEventListener('blur', () => held.clear());
+  // Under pointer lock only mousemove turns the view.
+  document.addEventListener('pointerlockchange', () => { if (locked()) drag.id = -1; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) held.clear(); });
   document.addEventListener('mousemove', (e) => { if (locked()) turn(e.movementX, e.movementY); });
 
@@ -119,6 +132,8 @@ export function createWalk({ camera, canvas, allowed, onMove }) {
           walk(state, input, dt, box);
           onMove();
         }
+        idle = held.size ? 0 : idle + dt;
+        if (idle >= SNAP_S && !isAway(state, true)) snapHome();
       }
       place();
     },
