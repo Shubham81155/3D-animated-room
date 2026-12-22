@@ -8,6 +8,7 @@ const SPOKEN_AS = { cyberpunk: 'cyber punk', remap: 're map' };
 
 const BATCH = 4096; // samples per message to the recogniser
 const LOAD_TIMEOUT_MS = 60000;
+const IMPORT_TIMEOUT_MS = 30000;
 const HEARD_MS = 300;
 
 const WORKLET_SRC = `
@@ -93,16 +94,18 @@ export function startVoice({ modelUrl, words, onText, onState }) {
       });
     } catch (e) {
       const name = e && e.name;
-      if (name === 'NotAllowedError' || name === 'SecurityError') return die('Microphone access was denied. Allow the microphone and try again.');
+      if (name === 'NotAllowedError' || name === 'SecurityError') return die('Microphone access was denied. To use voice, allow the microphone for this page, then reload.');
       if (name === 'NotFoundError' || name === 'OverconstrainedError') return die('No microphone was found on this device.');
       return die('The microphone could not be opened.', (e && e.message) || name);
     }
     if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
-    stream.getAudioTracks()[0].addEventListener('ended', () => die('The microphone was disconnected.'));
+    stream.getAudioTracks()[0].addEventListener('ended', () => die('The microphone was disconnected. Reconnect it, allow the microphone for this page, then reload.'));
 
     let Vosk;
     try {
-      await Promise.race([import(VOSK_URL), cancelled]);
+      const slow = new Promise((_, reject) => { loadTimer = setTimeout(() => reject(new Error('timed out')), IMPORT_TIMEOUT_MS); });
+      await Promise.race([import(VOSK_URL), cancelled, slow]);
+      clearTimeout(loadTimer);
       if (stopped) return;
       Vosk = globalThis.Vosk;
       if (!Vosk) throw new Error('vosk-browser did not load');
