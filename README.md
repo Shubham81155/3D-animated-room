@@ -42,6 +42,8 @@ python scripts/get_models.py   # once: downloads the ~40 MB voice model into mod
 python serve.py                # serves the folder on port 8000
 ```
 
+`serve.py` listens on this computer only (localhost). Add `--lan` to expose it to your network; anyone on that network can then fetch the files in this folder.
+
 Open http://localhost:8000/ar.html, press **Start**, allow camera and microphone, and hold still while the room is mapped.
 
 Say `orb` followed by one of:
