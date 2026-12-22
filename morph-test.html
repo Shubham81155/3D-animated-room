@@ -84,8 +84,9 @@ document.getElementById('depthBtn').onclick = async () => {
     cg.putImageData(im, 0, 0);
     cv.style.width = '256px';
     out.textContent = '';
-    out.append(`backend=${d.backend} load=${tLoad | 0}ms first=${tFirst | 0}ms second=${tSecond | 0}ms size=${r2.w}x${r2.h} min=${mn.toFixed(2)} max=${mx.toFixed(2)}`, cv);
-    window.__depth = { backend: d.backend, tLoad, tFirst, tSecond, w: r2.w, h: r2.h, mn, mx };
+    out.append(`backend=${d.backend} dtype=${d.dtype} luma=${r2.stats.lumaMean.toFixed(0)}±${r2.stats.lumaStd.toFixed(0)} rgba=${r2.rgba.length === r2.w * r2.h * 4} load=${tLoad | 0}ms first=${tFirst | 0}ms second=${tSecond | 0}ms size=${r2.w}x${r2.h} min=${mn.toFixed(2)} max=${mx.toFixed(2)}`, cv);
+    window.__loader = d; window.__src = src;
+    window.__depth = { backend: d.backend, dtype: d.dtype, stats: r2.stats, rgbaOk: r2.rgba.length === r2.w * r2.h * 4, tLoad, tFirst, tSecond, w: r2.w, h: r2.h, mn, mx };
   } catch (e) { out.textContent = 'ERROR ' + e; window.__depth = { error: String(e && e.stack || e) }; }
 };
 </script></body></html>
