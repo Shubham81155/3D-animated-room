@@ -209,6 +209,17 @@ export function createVoxelMorph(scene, budget, cell, { near = 1, far = 6 } = {}
       }
       start('dissolve', 'reality', skinColours(mg.current), camCol, onDone);
     },
+    /** Forgets the surface and hides the voxels; a running morph is abandoned without its callback. */
+    clear() {
+      if (disposed) return;
+      state = null;
+      surface = null;
+      count = 0;
+      skinCache.clear();
+      mg.busy = false;
+      mg.current = 'reality';
+      hide();
+    },
     update(dt) {
       if (!state) return;
       state.t += dt;

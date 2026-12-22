@@ -130,8 +130,9 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     if (!video.videoWidth) return;
     videoAspect = video.videoWidth / video.videoHeight;
     const forced = Number(params.get('fov'));
-    // Vertical field of view: ~45° for a desktop webcam; a phone held upright sees much taller.
-    const deg = forced >= 20 && forced <= 120 ? forced : !coarse ? 45 : videoAspect < 1 ? 65 : 50;
+    // Vertical field of view: ~45° for a desktop webcam. A phone sees ~65° along its long side, however it is held.
+    const phone = videoAspect < 1 ? 65 : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(32.5)) / videoAspect));
+    const deg = forced >= 20 && forced <= 120 ? forced : coarse ? phone : 45;
     fovY = THREE.MathUtils.degToRad(deg);
     // A rotated phone delivers a differently shaped picture: the old voxels no longer fit it.
     if (mappedAspect && Math.abs(videoAspect - mappedAspect) > 0.01) {
@@ -159,6 +160,18 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
   }
 
   // ---- mapping ----
+  /** After a failed remap: drop voxels mapped from a differently shaped picture (the phone was rotated). */
+  function clearIfReshaped() {
+    if (!mappedAspect || Math.abs(videoAspect - mappedAspect) <= 0.01) return false;
+    surface = wallAt = null;
+    mappedAspect = mappedFov = 0;
+    morph.clear();
+    showFigure(false);
+    orb.setColor(0xffffff);
+    layout();
+    return true;
+  }
+
   async function remap() {
     if (mapping || !depth) return;
     mapping = true;
@@ -167,10 +180,11 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     try {
       await sleep(SETTLE_MS);
       await painted();
-      const aspect = video.videoWidth / video.videoHeight, fov = fovY;
+      const fov = fovY;
       const t0 = performance.now();
       const r = await depth.estimate(video);
       fails = 0;
+      const aspect = r.w / r.h; // of the frame actually analysed, so videoChanged notices a rotation since then
       const vox = depthToVoxels(r.data, r.w, r.h, r.rgba, {
         fovY: fov, aspect, near: NEAR, far: FAR, cell: 0.05, budget, mirror: video.classList.contains('mirror'),
       });
@@ -180,6 +194,7 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
       setStatus('depth', `Depth: ${depth.backend === 'webgpu' ? 'WebGPU' : 'WASM'}`);
       if (depth.backend === 'wasm') note('wasm', 'WebGPU is not available here — depth runs on WASM, so mapping is slower.');
       if (vox.count < 100 || lumaStd < 8 || lumaMean < 25) {
+        clearIfReshaped();
         error('map', MAP_FAILED);
       } else {
         surface = vox;
@@ -199,9 +214,10 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     } catch (e) {
       console.error(e);
       fails++;
-      error('map', fails > 1
-        ? 'Mapping failed again. Reload the page.'
-        : `Mapping failed (${e.message || e}). Say 'orb remap' to try again.`);
+      const cleared = clearIfReshaped();
+      error('map', fails > 1 ? 'Mapping failed again. Reload the page.'
+        : cleared ? MAP_FAILED
+          : `Mapping failed (${e.message || e}). Say 'orb remap' to try again.`);
     } finally {
       mapping = false;
       say('mapping', '');
@@ -223,7 +239,7 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
   }
 
   function command(cmd) {
-    if (!renderer) return;
+    if (!renderer || document.hidden) return; // nothing is drawn while hidden
     orb.flash();
     if (noDepth) { echoText('NO DEPTH — RELOAD'); return; }
     if (!ready || mapping || morph.busy) { echoText('BUSY'); return; }
@@ -270,6 +286,14 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     }
 
     let last = performance.now(), t = 0;
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) last = performance.now(); });
+    // Release the microphone and camera when the page goes away.
+    addEventListener('pagehide', () => {
+      voice?.stop();
+      stream?.getTracks().forEach((tr) => tr.stop());
+    });
+    // Back from the back/forward cache both are gone: start over.
+    addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
     renderer.setAnimationLoop((now) => {
       const dt = Math.max(0, Math.min((now - last) / 1000, 0.1));
       last = now;
