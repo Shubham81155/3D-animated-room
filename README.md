@@ -57,14 +57,27 @@ Say `orb` followed by one of:
 | `reality` | dissolve back to the live picture |
 | `remap` | map the room again (after you or the camera moved) |
 
-A command spoken during mapping or a transformation is ignored and shown as `BUSY`.
+A command spoken during mapping, a transformation or a glide home is ignored and shown as `BUSY`.
+
+### Walking
+
+You can walk **only while a themed world is shown**. In reality, and while mapping, you stay where the webcam is, because the live picture is only true from there.
+
+| Input | Effect |
+| --- | --- |
+| `W` `A` `S` `D` / arrow keys | walk (1.2 m/s, relative to where you look) |
+| mouse drag | look around (a click without dragging does nothing) |
+| `F` | toggle pointer lock for continuous mouse-look (`Esc` releases) |
+| `H` | glide home to the webcam's viewpoint |
+
+Once you leave the webcam's viewpoint, the live picture fades into the world's sky colour and fog; the parts the camera never saw are empty. You can walk as far as the mapped voxels reach. Changing from world to world keeps your position. `orb reality` and `orb remap` glide home first. There are no walking keys on touch devices; dragging looks around.
 
 **Privacy:** camera and microphone data are processed in your browser and are never uploaded. The network is used only to download libraries from the jsdelivr CDN and the depth model from the Hugging Face hub (cached by the browser afterwards). `scripts/get_models.py` downloads the voice model once from alphacephei.com.
 
 **Options:** `?fov=55` sets the assumed vertical field of view in degrees (default 45 on desktop; it changes the 3D shape of the swirl, not where voxels sit on the picture). `?debug` adds keys: `1`–`4` worlds, `0` reality, `R` remap, `N`/`B` next/back.
 
 **Limits**
-- Fixed viewpoint: voxels stay where they were mapped, so keep the camera still and say `orb remap` after moving.
+- One viewpoint: the room is mapped from a single picture, so walking shows only the surfaces the camera saw, and things have no backs. Keep the camera still and say `orb remap` after moving it.
 - Depth is estimated from a single picture, so the shape is soft and approximate.
 - A dark or blank picture cannot be mapped.
 - WebGPU is used when available; otherwise depth runs on WASM and mapping is slower.

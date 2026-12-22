@@ -5,6 +5,8 @@ import { depthToVoxels, KIND } from './surface.js';
 import { createVoxelMorph } from './voxel-morph.js';
 import { startVoice } from './voice.js';
 import { parseCommand } from './commands.js';
+import { createWalk } from './walk.js';
+import { isAway } from './nav.js';
 import { createOrb } from '../orb.js';
 import { createSilhouette } from '../silhouette.js';
 import { PALETTES, THEME_ORDER } from '../themes.js';
@@ -18,6 +20,11 @@ const SETTLE_MS = 1500;    // "hold still" before the frame is taken (also lets 
 const ECHO_S = 1.5;
 const MAP_FAILED = "Couldn't map — add light and say 'orb remap'";
 const HELP = "Say 'orb' + minecraft, medieval, cyberpunk, ocean, reality, next, back or remap";
+// What shows behind the voxels once the user has walked away from the webcam's pose.
+const SKY = { minecraft: 0x87b5ff, medieval: 0x3b2a45, cyberpunk: 0x160b38, ocean: 0x062a4f };
+const FOG_NEAR = 3, FOG_FAR = 10; // beyond the orb, which floats ~2.2 m ahead
+const FADE_S = 0.3;
+const walkHelp = (coarse) => (coarse ? 'Drag to look around' : 'WASD to walk · drag to look · H home · F mouse lock');
 const DEBUG_KEYS = {
   Digit1: 'minecraft', Digit2: 'medieval', Digit3: 'cyberpunk', Digit4: 'ocean', Digit0: 'reality',
   KeyR: 'remap', KeyN: 'next', KeyB: 'back',
@@ -104,6 +111,49 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
   let wallAt = null;      // where the cyberpunk figure stands, found once per mapping
   let helped = false;
   let echo = '', echoLeft = 0, sceneTime = 0;
+  let walker = null;
+  let leaving = false;    // dissolving back to reality
+  let away = false, fade = 0; // fade: 0 = live video, 1 = themed background
+  let walkHinted = false, hintTimer = 0;
+  const skyColor = new THREE.Color();
+
+  // ---- walking ----
+  const canWalk = () => !!surface && !mapping && !leaving && morph.current !== 'reality';
+
+  function setSky(theme) {
+    if (theme === 'reality') return; // keep the old colour while the video fades back in
+    skyColor.setHex(SKY[theme]);
+    stage.style.backgroundColor = `#${skyColor.getHexString()}`;
+  }
+
+  function showWalkHelp() {
+    if (walkHinted) return;
+    walkHinted = true;
+    note('walk', walkHelp(coarse));
+    hintTimer = setTimeout(fadeWalkHelp, 10000);
+  }
+  function fadeWalkHelp() {
+    const p = notes.get('walk');
+    if (!p || p.style.opacity === '0') return;
+    clearTimeout(hintTimer);
+    p.style.opacity = '0';
+    setTimeout(() => say('walk', ''), 500);
+  }
+
+  /** Swaps the video for the themed background and fog when away from home, and back. */
+  function updateBackground(dt) {
+    const now = isAway(walker.state);
+    if (now !== away) {
+      away = now;
+      video.style.opacity = away ? '0' : '';
+    }
+    fade = THREE.MathUtils.clamp(fade + (away ? dt : -dt) / FADE_S, 0, 1);
+    // No fog at home; it closes in as the video fades out.
+    const k = Math.max(fade, 1e-4);
+    scene.fog.near = FOG_NEAR / k;
+    scene.fog.far = FOG_FAR / k;
+    scene.fog.color.lerp(skyColor, fade < 0.1 ? 1 : Math.min(1, dt / FADE_S * 2));
+  }
 
   function echoText(text) { echo = text; echoLeft = ECHO_S; console.log(`[camera] caption ${text}`); }
 
@@ -136,8 +186,8 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     fovY = THREE.MathUtils.degToRad(deg);
     // A rotated phone delivers a differently shaped picture: the old voxels no longer fit it.
     if (mappedAspect && Math.abs(videoAspect - mappedAspect) > 0.01) {
-      if (morph.busy || mapping) setTimeout(videoChanged, 500);
-      else remap();
+      if (morph.busy || mapping || walker.gliding) setTimeout(videoChanged, 500);
+      else walker.homeThen(remap);
     }
     layout();
   }
@@ -164,6 +214,7 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
   function clearIfReshaped() {
     if (!mappedAspect || Math.abs(videoAspect - mappedAspect) <= 0.01) return false;
     surface = wallAt = null;
+    walker.snapHome();
     mappedAspect = mappedFov = 0;
     morph.clear();
     showFigure(false);
@@ -198,6 +249,7 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
         error('map', MAP_FAILED);
       } else {
         surface = vox;
+        walker.setSurface(vox);
         mappedAspect = aspect;
         mappedFov = fov;
         const wall = largestWall(vox);
@@ -229,8 +281,13 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     if (theme !== 'reality' && !surface) { error('map', MAP_FAILED); return; }
     orb.setColor(theme === 'reality' ? 0xffffff : PALETTES[theme].orb);
     showFigure(false);
+    setSky(theme);
+    leaving = theme === 'reality'; // no walking while the voxels dissolve into the video
     const arrived = () => {
       sceneTime = 0;
+      leaving = false;
+      if (theme === 'reality') fadeWalkHelp();
+      else showWalkHelp();
       if (theme === 'cyberpunk') showFigure(true);
       console.log(`[camera] arrived ${theme}`);
     };
@@ -242,13 +299,17 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     if (!renderer || document.hidden) return; // nothing is drawn while hidden
     orb.flash();
     if (noDepth) { echoText('NO DEPTH — RELOAD'); return; }
-    if (!ready || mapping || morph.busy) { echoText('BUSY'); return; }
+    // A glide home counts as busy, like mapping and morphing: nothing is queued behind it.
+    if (!ready || mapping || morph.busy || walker.gliding) { echoText('BUSY'); return; }
     echoText(`ORB: ${cmd.toUpperCase()}`);
-    if (cmd === 'remap') { remap(); return; }
+    // Remapping and reality need the webcam's pose: go home first. Other worlds change where you stand.
+    if (cmd === 'remap') { walker.homeThen(remap); return; }
     const i = ORDER.indexOf(morph.current);
-    if (cmd === 'next') change(ORDER[(i + 1) % ORDER.length]);
-    else if (cmd === 'back') change(ORDER[(i - 1 + ORDER.length) % ORDER.length]);
-    else change(cmd);
+    const theme = cmd === 'next' ? ORDER[(i + 1) % ORDER.length]
+      : cmd === 'back' ? ORDER[(i - 1 + ORDER.length) % ORDER.length]
+        : cmd;
+    if (theme === 'reality') walker.homeThen(() => change(theme));
+    else change(theme);
   }
 
   // ---- start-up ----
@@ -264,6 +325,7 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     renderer.setClearColor(0x000000, 0);
     stage.appendChild(renderer.domElement);
     scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0x000000, 1e5, 2e5); // always present, so shaders are compiled with it once
     camera = new THREE.PerspectiveCamera(45, 1, 0.05, 100);
     // Balanced so a face turned to the camera keeps about its own colour: the peel-off starts seamless.
     scene.add(new THREE.HemisphereLight(0xffffff, 0x888888, 1.6));
@@ -278,11 +340,17 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     silhouette = createSilhouette(figure);
     figure.visible = false;
 
+    walker = createWalk({ camera, canvas: renderer.domElement, allowed: canWalk, onMove: fadeWalkHelp });
     addEventListener('resize', layout);
     video.addEventListener('resize', videoChanged);
     if (debug) {
       addEventListener('keydown', (e) => { if (!e.repeat && DEBUG_KEYS[e.code]) command(DEBUG_KEYS[e.code]); });
-      window.__camera = { command, morph, camera, get surface() { return surface; }, get busy() { return !ready || mapping || morph.busy; } };
+      window.__camera = { command, morph, camera, get surface() { return surface; }, get busy() { return !ready || mapping || morph.busy || walker.gliding; } };
+      window.__nav = {
+        get x() { return camera.position.x; }, get y() { return camera.position.y; }, get z() { return camera.position.z; },
+        get yaw() { return walker.state.yaw; }, get pitch() { return walker.state.pitch; },
+        get home() { return !isAway(walker.state); },
+      };
     }
 
     let last = performance.now(), t = 0;
@@ -301,6 +369,8 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
       sceneTime += dt;
       if (echoLeft > 0) echoLeft -= dt;
       morph.update(dt);
+      walker.update(dt); // before the orb, which follows the camera
+      updateBackground(dt);
       orb.update(dt, t);
       silhouette.update(dt, t);
       const text = echoLeft > 0 ? echo : morph.busy ? '' : wordAt(CAPTIONS[morph.current], sceneTime);
