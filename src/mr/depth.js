@@ -67,6 +67,9 @@ async function loadWasm(progress_callback, fresh) {
   if (fresh) {
     lib = await import(import.meta.resolve('@huggingface/transformers') + '?wasm-fallback');
     lib.env.allowLocalModels = false;
+  } else {
+    // Run inference in a worker so the page keeps animating. Not after WebGPU: that runtime is already set up.
+    env.backends.onnx.wasm.proxy = true;
   }
   const pipe = await lib.pipeline('depth-estimation', MODEL, { device: 'wasm', dtype: 'q8', progress_callback });
   return { pipe, backend: 'wasm', dtype: 'q8' };
