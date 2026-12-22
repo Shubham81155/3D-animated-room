@@ -1,3 +1,4 @@
 *.mp4
 .superpowers/
 node_modules/
+models/
