@@ -41,37 +41,31 @@ function cameraProblem(e) {
 /** Centre of the largest connected group of wall voxels, or null. */
 function largestWall({ pos, kind, count }) {
   const CELL = 0.3;
-  const cells = new Map();
+  const STEP = [1, -1, 1024, -1024, 1048576, -1048576]; // neighbouring grid cells in the packed key
+  const cells = new Map(); // packed grid cell -> [sum x, sum y, sum z, voxels]
   for (let i = 0; i < count; i++) {
     if (kind[i] !== KIND.WALL) continue;
-    const c = [0, 1, 2].map((a) => Math.floor(pos[i * 3 + a] / CELL));
-    const key = c.join();
-    let cell = cells.get(key);
-    if (!cell) cells.set(key, (cell = { c, ids: [] }));
-    cell.ids.push(i);
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+    const key = (Math.floor(x / CELL) + 512) + 1024 * (Math.floor(y / CELL) + 512) + 1048576 * (Math.floor(z / CELL) + 512);
+    let c = cells.get(key);
+    if (!c) cells.set(key, (c = [0, 0, 0, 0]));
+    c[0] += x; c[1] += y; c[2] += z; c[3]++;
   }
   let best = null;
-  for (const [key, start] of cells) {
-    cells.delete(key);
-    const stack = [start], ids = [];
+  for (const [first, cell] of cells) {
+    cells.delete(first);
+    const stack = [[first, cell]], sum = [0, 0, 0, 0];
     while (stack.length) {
-      const { c, ids: own } = stack.pop();
-      for (const i of own) ids.push(i);
-      for (let a = 0; a < 3; a++) {
-        for (const d of [-1, 1]) {
-          const n = c.slice();
-          n[a] += d;
-          const k = n.join(), next = cells.get(k);
-          if (next) { cells.delete(k); stack.push(next); }
-        }
+      const [key, c] = stack.pop();
+      for (let a = 0; a < 4; a++) sum[a] += c[a];
+      for (const step of STEP) {
+        const next = cells.get(key + step);
+        if (next) { cells.delete(key + step); stack.push([key + step, next]); }
       }
     }
-    if (!best || ids.length > best.length) best = ids;
+    if (!best || sum[3] > best[3]) best = sum;
   }
-  if (!best) return null;
-  const centre = new THREE.Vector3();
-  for (const i of best) centre.x += pos[i * 3], centre.y += pos[i * 3 + 1], centre.z += pos[i * 3 + 2];
-  return centre.divideScalar(best.length);
+  return best && new THREE.Vector3(best[0], best[1], best[2]).divideScalar(best[3]);
 }
 
 export function createCameraMode({ stage, video, status, messages, caption }) {
@@ -105,7 +99,10 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
   let mapping = false;
   let noDepth = false;    // the depth model never loaded
   let fails = 0;          // consecutive estimate() errors
-  let videoAspect = 4 / 3, mappedAspect = 0, fovY = Math.PI / 4;
+  let videoAspect = 4 / 3, fovY = Math.PI / 4;
+  let mappedAspect = 0, mappedFov = 0; // what the voxels on screen were unprojected with
+  let wallAt = null;      // where the cyberpunk figure stands, found once per mapping
+  let helped = false;
   let echo = '', echoLeft = 0, sceneTime = 0;
 
   function echoText(text) { echo = text; echoLeft = ECHO_S; console.log(`[camera] caption ${text}`); }
@@ -117,7 +114,7 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     const view = w / h;
     // The overlay was unprojected with the aspect of the mapped frame; the video has the same one.
     const src = mappedAspect || videoAspect;
-    const ty = Math.tan(fovY / 2) * Math.min(1, src / view); // wider view than video: top and bottom are cropped
+    const ty = Math.tan((mappedFov || fovY) / 2) * Math.min(1, src / view); // wider view than video: top and bottom are cropped
     camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(ty));
     camera.aspect = view;
     camera.updateProjectionMatrix();
@@ -146,8 +143,7 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
 
   // ---- figure for cyberpunk ----
   function placeFigure() {
-    const wall = surface && largestWall(surface);
-    const at = wall ? wall.multiplyScalar(0.9) : new THREE.Vector3(0, 0, -(NEAR + FAR) / 2);
+    const at = wallAt;
     // silhouette.js draws a ~4.1 tall figure centred near (0, -0.44, -6); shrink it to ~45% of the visible
     // height and keep it inside the picture (a wide window crops the top and bottom).
     const half = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * Math.max(NEAR, -at.z);
@@ -171,12 +167,12 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     try {
       await sleep(SETTLE_MS);
       await painted();
-      const aspect = video.videoWidth / video.videoHeight;
+      const aspect = video.videoWidth / video.videoHeight, fov = fovY;
       const t0 = performance.now();
       const r = await depth.estimate(video);
       fails = 0;
       const vox = depthToVoxels(r.data, r.w, r.h, r.rgba, {
-        fovY, aspect, near: NEAR, far: FAR, cell: 0.05, budget, mirror: video.classList.contains('mirror'),
+        fovY: fov, aspect, near: NEAR, far: FAR, cell: 0.05, budget, mirror: video.classList.contains('mirror'),
       });
       const { lumaMean, lumaStd } = r.stats;
       console.log(`[camera] mapped ${vox.count} voxels in ${Math.round(performance.now() - t0)} ms, ` +
@@ -188,9 +184,17 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
       } else {
         surface = vox;
         mappedAspect = aspect;
+        mappedFov = fov;
+        const wall = largestWall(vox);
+        wallAt = wall ? wall.multiplyScalar(0.9) : new THREE.Vector3(0, 0, -(NEAR + FAR) / 2);
         morph.setSurface(vox);
         layout();
         if (morph.current === 'cyberpunk') showFigure(true);
+        if (!helped) {
+          helped = true;
+          note('help', HELP);
+          setTimeout(() => say('help', ''), 15000);
+        }
       }
     } catch (e) {
       console.error(e);
@@ -250,7 +254,7 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     const sun = new THREE.DirectionalLight(0xffffff, 2.5);
     sun.position.set(0.3, 0.6, 1);
     scene.add(sun);
-    morph = createVoxelMorph(scene, budget, 0.05);
+    morph = createVoxelMorph(scene, budget, 0.05, { near: NEAR, far: FAR });
     orb = createOrb(scene, camera);
     orb.group.visible = false; // until there is a picture to float in
     figure = new THREE.Group();
@@ -349,8 +353,6 @@ export function createCameraMode({ stage, video, status, messages, caption }) {
     setStatus('depth', 'Depth model ready');
     await remap();
     ready = true;
-    note('help', HELP);
-    setTimeout(() => say('help', ''), 15000);
   }
 
   /** Call from a user gesture. Resolves false if there is no camera (the caller may offer a retry). */
