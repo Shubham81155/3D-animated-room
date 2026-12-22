@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Voice test</title>
+<body style="font:16px sans-serif;background:#111;color:#eee;padding:1rem">
+<button id="go" style="font-size:1.2rem;padding:.5rem 1rem">Start</button>
+<p>State: <b id="state">idle</b></p>
+<pre id="log"></pre>
+<p>State history: <span id="history"></span></p>
+<script type="module">
+import { startVoice } from './src/mr/voice.js';
+const $ = (id) => document.getElementById(id);
+$('go').onclick = async () => {
+  $('go').disabled = true;
+  window.voice = await startVoice({
+    // ?model=missing.tar.gz exercises the load-failure path
+    modelUrl: new URLSearchParams(location.search).get('model') || 'models/vosk-model-small-en-us-0.15.tar.gz',
+    words: ['orb','next','back','reality','minecraft','medieval','cyberpunk','ocean','remap'],
+    onText: (t) => { $('log').textContent += t + '\n'; },
+    onState: (s, m) => { $('state').textContent = s + (m ? ': ' + m : ''); $('history').textContent += s + ' '; },
+  });
+};
+</script>
