@@ -7,9 +7,12 @@ body{font:15px system-ui,sans-serif;background:#111;color:#eee;margin:16px}
 button{font-size:18px;padding:10px 24px}
 ul{padding-left:20px} li.ok{color:#8f8} li.fail{color:#f88} li.info{color:#ccc}
 canvas,video{max-width:320px;border:1px solid #444;margin:4px}
-</style></head><body>
+</style>
+<script type="importmap">
+{"imports":{"@huggingface/transformers":"https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.js"}}
+</script></head><body>
 <h2>Camera mode bench</h2>
-<button id="start">Start</button>
+<button id="start">Start</button> <button id="stop" disabled>Stop</button>
 <ul id="report"></ul>
 <video id="cam" playsinline muted></video><canvas id="depth" width="256" height="192"></canvas>
 <script type="module" src="./src/mr/bench.js"></script>
