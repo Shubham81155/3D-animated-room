@@ -2,6 +2,16 @@
 
 A glowing orb transforms a voxel room between themed worlds (Minecraft → Medieval → Cyberpunk → Ocean → loop) through a vortex of cubes. The whole room is one Three.js `InstancedMesh`.
 
+![The room mid-transformation: cubes swirling from Minecraft into the medieval world](docs/screenshots/vortex.jpg)
+
+## Screenshots
+
+| Minecraft | Medieval |
+| --- | --- |
+| ![Minecraft world: wooden room with a stone fireplace and a pink orb](docs/screenshots/minecraft.jpg) | ![Medieval world: candlelit hall with a gold and red tapestry](docs/screenshots/medieval.jpg) |
+| **Cyberpunk** | **Ocean** |
+| ![Cyberpunk world: neon city with a glowing pink silhouette](docs/screenshots/cyberpunk.jpg) | ![Ocean world: voxel waves under a setting sun and pink clouds](docs/screenshots/ocean.jpg) |
+
 ## Run
 
 No build step. Serve the folder and open it in a browser:
