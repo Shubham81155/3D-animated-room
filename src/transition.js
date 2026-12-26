@@ -77,7 +77,7 @@ export function createRoom(scene, initial = 'minecraft') {
   geo.instanceCount = VOXEL_COUNT;
 
   const uniforms = { uTime: { value: 0 }, uWaveT: { value: 0 }, uWaveAmp: { value: 0 }, uReveal: { value: 0 } };
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.05 });
+  const mat = new THREE.MeshLambertMaterial() /* matte cubes: about the same look as a rough PBR material, much cheaper */;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader

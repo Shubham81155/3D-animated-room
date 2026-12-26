@@ -1,6 +1,6 @@
 # Animated Room
 
-A glowing orb transforms a voxel room between themed worlds (Minecraft → Medieval → Cyberpunk → Ocean → loop) through a vortex of cubes. The whole room is one Three.js `InstancedMesh`.
+A glowing orb transforms a voxel room between themed worlds (Minecraft → Medieval → Cyberpunk → Ocean → loop) through a vortex of cubes. The cubes are one instanced Three.js mesh animated on the GPU. When they settle in the medieval world, they lock into a detailed room with PBR materials and light baked in Blender; the other worlds are still cubes.
 
 ![The room mid-transformation: cubes swirling from Minecraft into the medieval world](docs/screenshots/vortex.jpg)
 
@@ -8,7 +8,7 @@ A glowing orb transforms a voxel room between themed worlds (Minecraft → Medie
 
 | Minecraft | Medieval |
 | --- | --- |
-| ![Minecraft world: wooden room with a stone fireplace and a pink orb](docs/screenshots/minecraft.jpg) | ![Medieval world: candlelit hall with a gold and red tapestry](docs/screenshots/medieval.jpg) |
+| ![Minecraft world: wooden room with a stone fireplace and a pink orb](docs/screenshots/minecraft.jpg) | ![Medieval world: candlelit stone hall with timber beams, a tapestry and a glass orb](docs/screenshots/medieval.jpg) |
 | **Cyberpunk** | **Ocean** |
 | ![Cyberpunk world: neon city with a glowing pink silhouette](docs/screenshots/cyberpunk.jpg) | ![Ocean world: voxel waves under a setting sun and pink clouds](docs/screenshots/ocean.jpg) |
 
@@ -36,6 +36,19 @@ You play the room; nothing advances on its own.
 ## Tweaking
 
 `VOXEL_COUNT` (default `12000`) is exported from `src/voxels.js`. Every theme is padded or trimmed to this count so morphing is 1:1. Change it there; lower values run faster on weak GPUs.
+
+The picture resolution steps down by itself when frames run slow, and comes back up once if they recover.
+
+### Detailed rooms
+
+The finished rooms are in `assets/worlds/` (sources and licences: `assets/CREDITS.md`), so running the page needs nothing extra. If one cannot be loaded, its cube world stays. To rebuild one you need Blender 5.3:
+
+```
+python scripts/get_assets.py                                        # CC0 sources into blender/cache/
+blender -b --factory-startup -P blender/medieval.py                 # add "-- draft" for a quick, noisy bake
+```
+
+Each world must stay under 60,000 triangles, 60 draw calls and 5 MB; `tests/assets.test.mjs` checks this.
 
 ## Tests
 

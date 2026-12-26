@@ -10,6 +10,9 @@ import { BOUNDS, stepPlayer, clampToBounds } from './player.js';
 import { createSilhouette } from './silhouette.js';
 import { CAPTIONS, wordAt } from './captions.js';
 import { createGovernor } from './quality.js';
+import { createWorlds } from './worlds/loader.js';
+import { createReveal } from './worlds/reveal.js';
+import { WORLDS } from './worlds/registry.js';
 
 const app = document.getElementById('app');
 const captionEl = document.getElementById('caption');
@@ -68,20 +71,44 @@ function start() {
   renderer.toneMappingExposure = 1.0;
   composer.addPass(new OutputPass());
 
-  // Lighting + voxel room
-  scene.add(new THREE.HemisphereLight(0xbcc8ff, 0x403020, 0.6));
-  const warmLight = new THREE.PointLight(0xffc890, 25, 0, 2);
-  warmLight.position.set(0, 3.2, -1);
-  scene.add(warmLight);
-  const fill = new THREE.PointLight(0x9fb4ff, 8, 0, 2);
-  fill.position.set(0, 1, 5);
-  scene.add(fill);
+  // Lighting + voxel room. Two live lights serve both the cubes and the detailed rooms: their number must
+  // stay constant (changing it recompiles every material), so they glide between the two settings instead.
+  const CUBE_LIGHTS = [[0, 3.2, -1, 0xffc890, 25], [0, 1, 5, 0x9fb4ff, 8]];
+  const sky = new THREE.HemisphereLight(0xbcc8ff, 0x403020, 0.6);
+  scene.add(sky);
+  const lamps = CUBE_LIGHTS.map(() => { const l = new THREE.PointLight(0xffffff, 0, 0, 2); scene.add(l); return l; });
 
   const room = createRoom(scene, 'minecraft');
   updaters.push((dt) => room.update(dt));
-  window.__room = room; // console verification: __room.transitionTo('medieval')
+  window.__room = room;
 
-  const orb = createOrb(scene, camera);
+  const worlds = createWorlds(scene, camera, renderer);
+  const reveal = createReveal();
+  const lampColor = new THREE.Color();
+  updaters.push((dt, t) => {
+    // A room that is ready (or arrives late) takes over whenever its cubes are at rest.
+    if (reveal.phase === 'cubes' && !room.busy && worlds.get(room.current)) {
+      worlds.show(room.current);
+      orb.setEnvironment(worlds.get(room.current).envMap);
+      reveal.begin();
+    }
+    reveal.tick(dt);
+    const k = Math.min(1, reveal.radius / 10);
+    const to = (WORLDS[room.current] || {}).lights || CUBE_LIGHTS;
+    sky.intensity = 0.6 * (1 - k);
+    lamps.forEach((l, i) => {
+      const a = CUBE_LIGHTS[i], b = to[i], near = k < 0.5 ? a : b;
+      l.position.set(near[0], near[1], near[2]);
+      l.color.setHex(a[3]).lerp(lampColor.setHex(b[3]), k);
+      const flicker = 1 + 0.12 * k * Math.sin(t * (8 + i * 2.3) + i);
+      l.intensity = near[4] * Math.abs(1 - 2 * k) * flicker; // dips to nothing while it changes place
+    });
+    room.setReveal(reveal.radius);
+    worlds.update(reveal.radius, t);
+  });
+  const busy = () => room.busy || reveal.phase === 'revealing' || reveal.phase === 'covering';
+
+  const orb = createOrb(scene, camera, { glass: true, light: true });
   orb.setColor(PALETTES[room.current].orb);
   updaters.push((dt, t) => orb.update(dt, t));
 
@@ -95,16 +122,22 @@ function start() {
   const hintEl = document.getElementById('hint');
   let hinted = true, activity = false, activeTime = 0;
   function cast(next) {
-    if (room.busy) return;
+    if (busy()) return;
     if (hinted && hintEl) { hinted = false; hintEl.style.opacity = '0'; }
     orb.setColor(PALETTES[next].orb);
     silhouette.show(false);
-    room.transitionTo(next, () => {
-      sceneTime = 0;
-      clampToBounds(player, BOUNDS[next]);
-      if (next === 'cyberpunk') silhouette.show(true, 0xff2bd6);
+    reveal.cover(() => {
+      worlds.hide();
+      room.transitionTo(next, () => {
+        sceneTime = 0;
+        clampToBounds(player, BOUNDS[next]);
+        if (next === 'cyberpunk') silhouette.show(true, 0xff2bd6);
+      });
     });
   }
+  window.__cast = cast; // console and test hooks
+  window.__view = { scene, camera, renderer, composer, orb, lamps };
+  Object.defineProperty(window, '__busy', { get: busy });
   const castNext = () => cast(nextTheme(room.current));
   const castPrev = () => cast(prevTheme(room.current));
 
@@ -214,14 +247,24 @@ function start() {
   }
   window.addEventListener('resize', onResize);
   onResize();
-  setTimeout(warm, 500);
+  let loading = true; // frames run slow while worlds load; that says nothing about the picture's cost
+  Object.defineProperty(window, '__loading', { get: () => loading });
+  setTimeout(async () => {
+    warm();
+    // The room you are in first, then the ones ahead of you, one at a time.
+    for (let n = room.current, i = 0; i < 4; i++, n = nextTheme(n)) {
+      const w = await worlds.load(n);
+      if (w && (i === 0 || !worlds.get(room.current))) orb.setEnvironment(w.envMap);
+    }
+    loading = false;
+  }, 500);
 
   const clock = new THREE.Clock();
   let t = 0;
   const renderLoop = () => {
     requestAnimationFrame(renderLoop);
     const raw = clock.getDelta(), dt = Math.min(raw, 0.1);
-    if (quality.tick(raw * 1000)) onResize();
+    if (!loading && quality.tick(raw * 1000)) onResize();
     t += dt;
     sceneTime += dt;
     readInput();

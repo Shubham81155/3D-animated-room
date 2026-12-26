@@ -30,31 +30,31 @@
 **Interfaces:** Produces `createGovernor({levels, start}) -> {level, tick(dtMs) -> boolean}` (true when level changed);
 `createRoom(scene, initial)` keeps `mesh, busy, current, transitionTo(name, onDone), update(dt)` and gains `setReveal(r)`:
 cubes whose centre is within r of (0,1,0) shrink to nothing; `mesh.visible=false` once r covers the room.
-- [ ] Tests: 90 frames of 25 ms drop one level; frames over 250 ms are ignored; 16.7 ms frames never drop; never below the last level; recovers at most once. Run, see fail.
-- [ ] Implement governor (median of a 60-frame window, 2 s cooldown).
-- [ ] Move vortex, waves and colour blend to the vertex shader; per-instance source/target attributes upload once per cast. Bloom at half resolution.
-- [ ] `node --test` passes; bench: vortex and settled fps at least the baseline in all worlds. Commit.
+- [x] Tests: 90 frames of 25 ms drop one level; frames over 250 ms are ignored; 16.7 ms frames never drop; never below the last level; recovers at most once. Run, see fail.
+- [x] Implement governor (median of a 60-frame window, 2 s cooldown).
+- [x] Move vortex, waves and colour blend to the vertex shader; per-instance source/target attributes upload once per cast. Bloom at half resolution.
+- [x] `node --test` passes; bench: vortex and settled fps at least the baseline in all worlds. Commit.
 
 ### Task 2: World loader and reveal
 **Files:** Create `src/worlds/registry.js`, `src/worlds/reveal.js`, `src/worlds/loader.js`, `src/worlds/materials.js`; modify `src/main.js`; test `tests/worlds.test.mjs`
 **Interfaces:** `WORLDS[name] = {glb, lightmap, lightScale, lights, exposure}`;
 `createReveal() -> {phase, radius, begin(), cover(), tick(dt)}` with phases `cubes|revealing|room|covering`;
 `createWorlds(scene, renderer) -> {load(name) -> Promise<Group|null>, get(name), show(name), hide()}`.
-- [ ] Tests: reveal goes 0 to full in 1.6 s and covering back in 0.5 s; begin during covering is ignored; every registry name is in THEME_ORDER. Run, see fail.
-- [ ] Implement. Materials patch: lightmap supplies diffuse light, environment map supplies reflections only; discard outside the reveal radius with a glowing edge, using a no-discard variant once revealed.
-- [ ] Browser check: with GLBs missing, all four cube worlds still cast. Commit.
+- [x] Tests: reveal goes 0 to full in 1.6 s and covering back in 0.5 s; begin during covering is ignored; every registry name is in THEME_ORDER. Run, see fail.
+- [x] Implement. Materials patch: lightmap supplies diffuse light, environment map supplies reflections only; discard outside the reveal radius with a glowing edge, using a no-discard variant once revealed.
+- [x] Browser check: with GLBs missing, all four cube worlds still cast. Commit.
 
 ### Task 3: Medieval world
 **Files:** Create `scripts/get_assets.py`, `blender/common.py`, `blender/medieval.py`, `assets/worlds/medieval.glb`, `assets/worlds/medieval_light.webp`, `assets/CREDITS.md`; test `tests/assets.test.mjs`
 **Interfaces:** `common.py` provides `pbr(name, slug, scale)`, `box(...)`, `import_model(slug, tris)`, `bake_and_export(world, size, samples)`.
-- [ ] Test: each shipped GLB is within triangle, draw-call and byte budgets (parse the GLB JSON chunk in node). Run, see fail.
-- [ ] Stone hall, timber beams, carved furniture, cloth tapestry, candles at the cube positions; bake; export.
-- [ ] Test passes; screenshots from four directions reviewed; bench settled at 60 fps. Commit.
+- [x] Test: each shipped GLB is within triangle, draw-call and byte budgets (parse the GLB JSON chunk in node). Run, see fail.
+- [x] Stone hall, timber beams, carved furniture, cloth tapestry, candles at the cube positions; bake; export.
+- [x] Test passes; screenshots from four directions reviewed; bench settled at 60 fps. Commit.
 
 ### Task 4: Glass orb
 **Files:** Modify `src/orb.js`, `src/main.js`
 **Interfaces:** `createOrb(scene, camera, {glass=false, light=false})`.
-- [ ] Fresnel glass shell with inner glow (no transmission pass), one point light. ar.html unchanged. Screenshot, bench, commit.
+- [x] Fresnel glass shell with inner glow (no transmission pass), one point light. ar.html unchanged. Screenshot, bench, commit.
 
 **Checkpoint: the user judges the Medieval look before Tasks 5 to 7.**
 

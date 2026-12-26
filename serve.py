@@ -58,6 +58,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 class Server(http.server.ThreadingHTTPServer):
     # On Windows address reuse lets two servers share a port without any error.
     allow_reuse_address = False
+    # The default queue of 5 makes Windows refuse connections when a page asks for many files at once.
+    request_queue_size = 128
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
