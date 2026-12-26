@@ -95,6 +95,7 @@ export function createOrb(scene, camera, { glass = false, light = false } = {}) 
   const tmp = new THREE.Vector3(); // reused: no per-frame allocation
   const speeds = [[0.6, 0.2], [0.3, 0.7], [0.5, -0.4]];
   const FLASH = 0.6; // seconds
+  let heard = 0, swell = 0; // glass orb only
   let listening = false, flashLeft = 0, dirty = false; // dirty: look differs from the resting one
 
   return {
@@ -102,6 +103,8 @@ export function createOrb(scene, camera, { glass = false, light = false } = {}) 
     setOffset(x, y, z) { OFFSET.set(x, y, z); },
     setListening(on) { listening = !!on; },
     flash() { flashLeft = FLASH; },
+    /** Loudness of the voice it hears, 0..1: the orb swells with it. */
+    setVoice(v) { heard = v; },
     setColor(hex) {
       // Material constructors copy colours, so set each material's own Color (no allocation).
       if (glass) color.setHex(hex); // plasma and shell share this one
@@ -118,7 +121,11 @@ export function createOrb(scene, camera, { glass = false, light = false } = {}) 
       if (first) shell.material.needsUpdate = true;
     },
     update(dt, t) {
-      if (glass) core.userData.uniforms.uTime.value = t;
+      if (glass) {
+        core.userData.uniforms.uTime.value = t;
+        swell += (heard - swell) * Math.min(1, dt * 12);
+        group.scale.setScalar(0.7 * (1 + 0.35 * swell));
+      }
       tmp.copy(OFFSET);
       tmp.y += Math.sin(t * 1.4) * 0.08;
       tmp.applyQuaternion(camera.quaternion).add(camera.position);

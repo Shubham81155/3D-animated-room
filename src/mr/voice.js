@@ -32,7 +32,8 @@ registerProcessor('vosk-tap', Tap);`;
 
 // Returns Promise<{stop()}>. The promise itself also has stop(), to cancel while loading.
 // Failures are reported through onState('error', message); the promise does not reject.
-export function startVoice({ modelUrl, words, onText, onState }) {
+// Optional: onLevel(0..1) gets the loudness of each audio batch; onUnclear() runs when speech matched no known word.
+export function startVoice({ modelUrl, words, onText, onState, onLevel, onUnclear }) {
   const state = (s, msg) => { try { onState && onState(s, msg); } catch (e) { console.error(e); } };
   let stopped = false;
   let model, stream, ctx, node, source, loadTimer, heardTimer, cancel;
@@ -129,7 +130,9 @@ export function startVoice({ modelUrl, words, onText, onState }) {
       recognizer.on('result', (m) => {
         let text = ((m.result && m.result.text) || '').trim();
         for (const [word, spoken] of Object.entries(SPOKEN_AS)) text = text.replaceAll(spoken, word);
-        if (!text || text === '[unk]' || stopped) return;
+        if (stopped) return;
+        if (/^(\[unk\]\s*)+$/.test(text)) { onUnclear && onUnclear(); if (text === '[unk]') return; }
+        if (!text) return;
         clearTimeout(heardTimer);
         state('heard', text);
         heardTimer = setTimeout(() => state('listening'), HEARD_MS);
@@ -140,6 +143,11 @@ export function startVoice({ modelUrl, words, onText, onState }) {
       source = ctx.createMediaStreamSource(stream);
       const feed = (f32) => {
         if (stopped) return;
+        if (onLevel) {
+          let sum = 0;
+          for (let i = 0; i < f32.length; i++) sum += f32[i] * f32[i];
+          onLevel(Math.sqrt(sum / f32.length));
+        }
         try { recognizer.acceptWaveformFloat(f32, ctx.sampleRate); } catch (e) { die('Voice recognition hit an error.', e && e.message); }
       };
       let usedWorklet = false;

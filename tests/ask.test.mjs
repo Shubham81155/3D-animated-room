@@ -10,8 +10,14 @@ test('understands short and natural requests', () => {
   assert.equal(parseAsk('orb next'), 'next');
 });
 
-test('needs the word orb first, and a known request', () => {
-  for (const t of ['ocean', 'ocean orb', 'orb', 'orb banana', '', null]) assert.equal(parseAsk(t), null);
+test('a request on its own is enough, even if "orb" was misheard', () => {
+  assert.equal(parseAsk('ocean'), 'ocean');
+  assert.equal(parseAsk('[unk] medieval'), 'medieval');
+  assert.equal(parseAsk('go back'), 'back');
+});
+
+test('ignores ordinary talk that happens to mention a world', () => {
+  for (const t of ['i [unk] the ocean', 'i want to go into the room next', 'orb', 'orb banana', '', null]) assert.equal(parseAsk(t), null, String(t));
 });
 
 test('the last "orb" wins when you correct yourself', () => {

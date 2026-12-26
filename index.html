@@ -8,13 +8,6 @@
   html, body { margin: 0; height: 100%; background: #05050a; overflow: hidden; }
   #app { position: fixed; inset: 0; color: #cfd6ff; font-family: system-ui, sans-serif; }
   #app canvas { display: block; width: 100%; height: 100%; }
-  #caption {
-    position: fixed; left: 50%; bottom: 8%; transform: translateX(-50%);
-    max-width: 90vw; text-align: center; color: #fff;
-    font: 600 clamp(20px, 4vw, 40px) system-ui, sans-serif;
-    text-transform: uppercase; font-weight: 800; -webkit-text-stroke: 2px #000; paint-order: stroke fill;
-    text-shadow: 0 2px 8px #000; pointer-events: none;
-  }
   #hint {
     position: fixed; left: 16px; bottom: 16px; max-width: 80vw; color: #fff; font: 600 17px system-ui, sans-serif;
     background: rgba(0,0,0,0.6); padding: 8px 14px; border-radius: 8px;
@@ -47,7 +40,6 @@
 </head>
 <body>
 <div id="app"></div>
-<div id="caption"></div>
 <div id="hint"></div>
 <div id="voice"><button id="micBtn" type="button" aria-pressed="false">Talk to the orb</button><div id="voiceStatus" role="status"></div></div>
 <button id="castBtn" aria-label="Cast orb"></button>

@@ -8,7 +8,6 @@ import { createOrb } from './orb.js';
 import { PALETTES, nextTheme, prevTheme } from './themes.js';
 import { BOUNDS, stepPlayer, clampToBounds } from './player.js';
 import { createSilhouette } from './silhouette.js';
-import { CAPTIONS, wordAt } from './captions.js';
 import { createGovernor } from './quality.js';
 import { createWorlds } from './worlds/loader.js';
 import { startVoice } from './mr/voice.js';
@@ -17,7 +16,6 @@ import { createReveal } from './worlds/reveal.js';
 import { WORLDS } from './worlds/registry.js';
 
 const app = document.getElementById('app');
-const captionEl = document.getElementById('caption');
 
 /** Registry: later tasks push (dt, t) => void functions here. */
 const updaters = [];
@@ -108,6 +106,8 @@ function start() {
     room.setReveal(reveal.radius);
     worlds.update(reveal.radius, t);
   });
+  // A room that is still appearing may be left at once; only the cube flight and the cover-up must finish.
+  const casting = () => room.busy || reveal.phase === 'covering';
   const busy = () => room.busy || reveal.phase === 'revealing' || reveal.phase === 'covering';
 
   const orb = createOrb(scene, camera, { glass: true, light: true });
@@ -117,21 +117,16 @@ function start() {
   const silhouette = createSilhouette(scene);
   updaters.push((dt, t) => silhouette.update(dt, t));
 
-  // Per-scene clock: reset to 0 whenever a transition arrives at a theme.
-  let sceneTime = 0;
-  Object.defineProperty(window, '__sceneTime', { get: () => sceneTime });
-
   const hintEl = document.getElementById('hint');
   let hinted = true, activity = false, activeTime = 0;
   function cast(next) {
-    if (busy()) return;
+    if (casting()) return;
     if (hinted && hintEl) { hinted = false; hintEl.style.opacity = '0'; }
     orb.setColor(PALETTES[next].orb);
     silhouette.show(false);
     reveal.cover(() => {
       worlds.hide();
       room.transitionTo(next, () => {
-        sceneTime = 0;
         clampToBounds(player, BOUNDS[next]);
         if (next === 'cyberpunk') silhouette.show(true, 0xff2bd6);
       });
@@ -147,12 +142,13 @@ function start() {
   const micBtn = document.getElementById('micBtn'), voiceStatus = document.getElementById('voiceStatus');
   const REMEMBER = 'orb-voice';
   const IDLE = 'Say \u201corb, ocean\u201d, \u201corb, next\u201d\u2026';
-  let voice = null, asked = null, saidUntil = 0;
+  let voice = null, asked = null, saidUntil = 0, quietSince = 0;
   const remember = (on) => { try { if (on) localStorage.setItem(REMEMBER, '1'); else localStorage.removeItem(REMEMBER); } catch (e) { /* storage blocked */ } };
   const tell = (text, hold = 0) => { voiceStatus.textContent = text; saidUntil = hold && performance.now() + hold; };
   function voiceOff(text = '') {
     if (voice) voice.stop();
-    voice = null; asked = null;
+    voice = null; asked = null; quietSince = 0;
+    orb.setVoice(0);
     orb.setListening(false);
     micBtn.textContent = 'Talk to the orb';
     micBtn.setAttribute('aria-pressed', 'false');
@@ -167,18 +163,28 @@ function start() {
       onText(text) {
         console.log(`[orb] heard "${text}"`);
         const request = parseAsk(text);
-        if (!request) return;
+        if (!request) { unclear(); return; }
         orb.flash();
         asked = request; // carried out below, as soon as the orb is free
         tell(`Heard: orb, ${request}`, 2500);
       },
+      onUnclear: unclear,
+      onLevel(v) {
+        const now = performance.now();
+        orb.setVoice(Math.min(1, v * 12));
+        if (v > 0.002) quietSince = now;
+        else if (now - quietSince > 8000 && now > saidUntil) {
+          tell('No sound from the microphone. Is the right one selected, and not muted?', 4000);
+        }
+      },
       onState(s, message) {
-        if (s === 'loading') tell('Waking the orb\u2026');
-        else if (s === 'listening') { remember(true); orb.setListening(true); if (performance.now() > saidUntil) tell(IDLE); }
+        if (s === 'loading') tell('Waking the orb\u2026 one moment before you speak');
+        else if (s === 'listening') { remember(true); orb.setListening(true); if (!quietSince) quietSince = performance.now(); if (performance.now() > saidUntil) tell(IDLE); }
         else if (s === 'error') voiceOff(message);
       },
     });
   }
+  const unclear = () => tell('I heard you, but not a world. Try \u201corb, ocean\u201d', 3000);
   function toggleVoice() {
     if (voice) { remember(false); voiceOff(); } else voiceOn();
   }
@@ -186,7 +192,7 @@ function start() {
   window.addEventListener('pagehide', () => { if (voice) voiceOff(); });
   updaters.push(() => {
     if (voice && saidUntil && performance.now() > saidUntil) tell(IDLE);
-    if (!asked || busy()) return;
+    if (!asked || casting()) return;
     const next = worldFor(asked, room.current);
     asked = null;
     if (next !== room.current) cast(next);
@@ -325,7 +331,6 @@ function start() {
     const raw = clock.getDelta(), dt = Math.min(raw, 0.1);
     if (!loading && quality.tick(raw * 1000)) onResize();
     t += dt;
-    sceneTime += dt;
     readInput();
     if (hinted && hintEl) {
       if (activity || input.fx || input.fz) activeTime += dt;
@@ -340,8 +345,6 @@ function start() {
     camera.rotation.y = player.yaw;
     camera.rotation.x = player.pitch;
     for (const fn of updaters) fn(dt, t);
-    const word = wordAt(CAPTIONS[room.current], sceneTime);
-    if (captionEl.textContent !== word) captionEl.textContent = word;
     composer.render(dt);
   };
   renderLoop();
