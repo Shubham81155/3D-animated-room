@@ -34,12 +34,14 @@ export function createSilhouette(scene) {
 
   const base = new THREE.Color(0xff2bd6);
   const mat = tube.material;
-  let shown = false;
+  let shown = false, joy = 0;
 
   function applyColor(k) { mat.color.copy(base).multiplyScalar(k); } // k > 1 => HDR, feeds bloom
 
   return {
     group,
+    /** The cat is pleased: a hop, a spin and brighter neon. */
+    play() { joy = 1; },
     show(visible, color) {
       shown = visible;
       group.visible = visible;
@@ -51,8 +53,11 @@ export function createSilhouette(scene) {
       // steady glow + fast shimmer + occasional hard dropout
       let k = 3.0 + Math.sin(t * 17) * 0.3 + Math.sin(t * 5.3) * 0.2;
       if (Math.sin(t * 2.9) * Math.sin(t * 11.7) > 0.93) k *= 0.3;
-      applyColor(k);
-      group.position.y = BASE_Y + Math.sin(t * 0.8) * 0.04;
+      joy = Math.max(0, joy - dt * 0.8);
+      applyColor(k * (1 + 0.2 * joy));
+      group.position.y = BASE_Y + Math.sin(t * 0.8) * 0.04 + Math.abs(Math.sin(joy * Math.PI * 2)) * 0.45;
+      group.rotation.y = (1 - Math.cos(Math.min(1, (1 - joy) * 1.4) * Math.PI)) * Math.PI * (joy > 0 ? 1 : 0);
+      group.rotation.z = Math.sin(t * 1.1) * 0.02;
     },
   };
 }

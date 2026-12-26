@@ -2,13 +2,14 @@
 // A sphere of `radius` around the room centre is "room"; outside it is "cubes".
 export const REVEAL_S = 1.6;
 export const COVER_S = 0.5;
-const FULL = 13; // past the farthest room corner (10.7) plus the cube shrink band
 
 export function createReveal() {
-  let phase = 'cubes', k = 0, onCubes = null; // k: 0 cubes .. 1 room
+  let phase = 'cubes', k = 0, onCubes = null, full = 13; // k: 0 cubes .. 1 room
   return {
     get phase() { return phase; },
-    get radius() { return phase === 'room' ? Infinity : FULL * k * k; },
+    /** Radius that covers the whole world: a room's farthest corner (10.7) plus the cube shrink band, or a horizon. */
+    set full(v) { full = v; },
+    get radius() { return phase === 'room' ? Infinity : full * k * k; },
     begin() {
       if (phase !== 'cubes') return false;
       phase = 'revealing';

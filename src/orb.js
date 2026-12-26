@@ -95,7 +95,17 @@ export function createOrb(scene, camera, { glass = false, light = false } = {}) 
   const tmp = new THREE.Vector3(); // reused: no per-frame allocation
   const speeds = [[0.6, 0.2], [0.3, 0.7], [0.5, -0.4]];
   const FLASH = 0.6; // seconds
-  let heard = 0, swell = 0; // glass orb only
+  let heard = 0, swell = 0, talking = false, shrug = 0; // glass orb only
+  const lean = { x: 0, y: 0, toX: 0, toY: 0, warm: 0, toWarm: 0 };
+  // The spark it throws at things you use.
+  const spark = glass ? halo.clone() : null;
+  let zap = null;
+  if (spark) {
+    spark.material = halo.material.clone();
+    spark.material.opacity = 1; spark.material.depthTest = true;
+    spark.scale.setScalar(0.5); spark.visible = false;
+    scene.add(spark);
+  }
   let listening = false, flashLeft = 0, dirty = false; // dirty: look differs from the resting one
 
   return {
@@ -105,12 +115,25 @@ export function createOrb(scene, camera, { glass = false, light = false } = {}) 
     flash() { flashLeft = FLASH; },
     /** Loudness of the voice it hears, 0..1: the orb swells with it. */
     setVoice(v) { heard = v; },
+    /** While it speaks, it pulses like a voice. */
+    setTalking(on) { talking = on; },
+    /** Looks towards the pointer (-1..1); `interested` when it is over something usable. */
+    look(x, y, interested) { lean.toX = x; lean.toY = y; lean.toWarm = interested ? 1 : 0; },
+    /** "Nothing there": a quick shake. */
+    shrug() { shrug = 1; },
+    /** Throws a spark to a point in the world, then calls `arrive`. */
+    zap(to, arrive) {
+      if (zap) zap.arrive();
+      zap = { from: group.position.clone(), to: to.clone(), k: 0, arrive };
+      flashLeft = FLASH * 0.7;
+    },
     setColor(hex) {
       // Material constructors copy colours, so set each material's own Color (no allocation).
       if (glass) color.setHex(hex); // plasma and shell share this one
       else core.material.emissive.setHex(hex);
       if (lamp) lamp.color.setHex(hex);
       halo.material.color.setHex(hex);
+      if (spark) spark.material.color.setHex(hex);
       ringMat.color.setHex(hex);
     },
     /** Reflections in the glass; the first call compiles, later ones only swap the texture. */
@@ -123,10 +146,29 @@ export function createOrb(scene, camera, { glass = false, light = false } = {}) 
     update(dt, t) {
       if (glass) {
         core.userData.uniforms.uTime.value = t;
-        swell += (heard - swell) * Math.min(1, dt * 12);
-        group.scale.setScalar(0.7 * (1 + 0.35 * swell));
+        const voice = talking ? 0.35 + 0.35 * Math.sin(t * 17) * Math.sin(t * 6.1) + 0.2 * Math.sin(t * 29) : heard;
+        const s = Math.min(1, dt * 12), slow = Math.min(1, dt * 4);
+        swell += (voice - swell) * s;
+        lean.x += (lean.toX - lean.x) * slow; lean.y += (lean.toY - lean.y) * slow; lean.warm += (lean.toWarm - lean.warm) * s;
+        shrug = Math.max(0, shrug - dt * 2);
+        group.scale.setScalar(0.7 * (1 + 0.35 * swell + 0.10 * lean.warm));
+        if (lamp) lamp.intensity = 1.6 * (1 + 1.5 * swell + 0.8 * lean.warm + 3 * flashLeft / FLASH);
+        if (zap) {
+          zap.k = Math.min(1, zap.k + dt * 3.2);
+          const k = zap.k * zap.k * (3 - 2 * zap.k);
+          spark.visible = true;
+          spark.position.lerpVectors(zap.from, zap.to, k);
+          spark.position.y += Math.sin(Math.PI * k) * 0.35;
+          spark.scale.setScalar(0.35 + 0.25 * Math.sin(k * 20) ** 2);
+          if (zap.k === 1) { const done = zap.arrive; zap = null; spark.visible = false; done(); }
+        }
       }
       tmp.copy(OFFSET);
+      if (glass) {
+        tmp.x += lean.x * 0.14 + Math.sin(t * 38) * 0.05 * shrug;
+        tmp.y += lean.y * 0.10;
+        tmp.z -= lean.warm * 0.12;
+      }
       tmp.y += Math.sin(t * 1.4) * 0.08;
       tmp.applyQuaternion(camera.quaternion).add(camera.position);
       group.position.copy(tmp);
@@ -145,7 +187,7 @@ export function createOrb(scene, camera, { glass = false, light = false } = {}) 
       }
     },
     hit(raycaster) {
-      return raycaster.ray.distanceToPoint(group.position) < HIT_RADIUS;
+      return raycaster.ray.distanceToPoint(group.position) < (glass ? 0.36 : HIT_RADIUS); // glass: other things are clickable around it
     },
   };
 }

@@ -212,42 +212,67 @@ def cloth(name, at, w, h, mat, axis="x", face=1, folds=5, depth=0.06, nx=20, ny=
     return add(name, bm, mat, True)
 
 
-def import_model(slug, tris, size=512):
-    """Poly Haven model, joined, moved to stand on the origin, decimated to about `tris` triangles."""
-    before = set(bpy.data.objects)
-    imgs = set(bpy.data.images)
+def import_model(slug, tris, size=512, split=None):
+    """Poly Haven model, joined, standing on the origin, decimated to about `tris` triangles.
+    `split(name)` true: that piece goes into a second object; returns (main, second)."""
+    before, imgs = set(bpy.data.objects), set(bpy.data.images)
     bpy.ops.import_scene.gltf(filepath=str(CACHE / slug / f"{slug}.gltf"))
     new = [o for o in bpy.data.objects if o not in before]
     meshes = [o for o in new if o.type == "MESH"]
-    extras = [o for o in new if o.type != "MESH"]
-    bpy.ops.object.select_all(action="DESELECT")
     for o in meshes:
         w = o.matrix_world.copy()
         o.parent = None
         o.data.transform(w)
         o.matrix_world = Matrix()
-        o.select_set(True)
         o.data.uv_layers[0].name = "UVMap"
-    bpy.context.view_layer.objects.active = meshes[0]
-    if len(meshes) > 1:
-        bpy.ops.object.join()
-    ob = bpy.context.view_layer.objects.active
-    for o in extras:
+    for o in [o for o in new if o.type != "MESH"]:
         bpy.data.objects.remove(o)
-    n = sum(len(p.vertices) - 2 for p in ob.data.polygons)
-    if n > tris:
-        mod = ob.modifiers.new("d", "DECIMATE")
-        mod.ratio = tris / n
-        bpy.ops.object.modifier_apply(modifier="d")
-    co = np.array([v.co for v in ob.data.vertices])
+    co = np.array([v.co for o in meshes for v in o.data.vertices])
     lo, hi = co.min(0), co.max(0)
-    ob.data.transform(Matrix.Translation(Vector((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]))))
+    move = Matrix.Translation(Vector((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2])))
+    n = sum(len(p.vertices) - 2 for o in meshes for p in o.data.polygons)
+    groups = [[o for o in meshes if not (split and split(o.name))], [o for o in meshes if split and split(o.name)]]
+    out = []
+    for g in groups:
+        if not g:
+            continue
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in g:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = g[0]
+        if len(g) > 1:
+            bpy.ops.object.join()
+        ob = bpy.context.view_layer.objects.active
+        if n > tris:
+            ob.modifiers.new("d", "DECIMATE").ratio = tris / n
+            bpy.ops.object.modifier_apply(modifier="d")
+        ob.data.transform(move)
+        out.append(ob)
     for img in set(bpy.data.images) - imgs:
         if img.size[0] > size:
             img.scale(size, size)
             img.pack()
-    ob.name = slug
+    out[0].name = slug
+    return tuple(out) if split else out[0]
+
+
+def prop(ob, name, pivot):
+    """Keeps an object separate in the export, with its origin at `pivot`, so the page can move it."""
+    p = V(*pivot)
+    ob.data.transform(Matrix.Translation(-p))
+    ob.location = p
+    ob.name = "prop_" + name
     return ob
+
+
+def join(obs, name):
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in obs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = obs[0]
+    bpy.ops.object.join()
+    obs[0].name = name
+    return obs[0]
 
 
 def place(src, at, yaw=0.0, scale=1.0, pitch=0.0, lay=0.0):
@@ -261,21 +286,33 @@ def place(src, at, yaw=0.0, scale=1.0, pitch=0.0, lay=0.0):
     return ob
 
 
-def light(at, watts, color, radius=0.05):
+# Lights belong to group "main" (fire, neon: can be switched off on the page) or "amb" (moon, day, city).
+def light(at, watts, color, radius=0.05, group="main"):
     d = bpy.data.lights.new("L", "POINT")
     d.energy, d.color, d.shadow_soft_size = watts, color, radius
     o = bpy.data.objects.new("L", d)
     o.location = V(*at)
+    o["group"] = group
     bpy.context.scene.collection.objects.link(o)
 
 
-def area(at, look, size, watts, color):
+def area(at, look, size, watts, color, group="main"):
     d = bpy.data.lights.new("A", "AREA")
     d.energy, d.color, d.shape = watts, color, "RECTANGLE"
     d.size, d.size_y = size
     o = bpy.data.objects.new("A", d)
     o.location = V(*at)
     o.rotation_euler = (V(*look) - V(*at)).to_track_quat("-Z", "Y").to_euler()
+    o["group"] = group
+    bpy.context.scene.collection.objects.link(o)
+
+
+def sun(frm, strength, color, group="amb"):
+    d = bpy.data.lights.new("S", "SUN")
+    d.energy, d.color, d.angle = strength, color, 0.02
+    o = bpy.data.objects.new("S", d)
+    o.rotation_euler = V(*frm).to_track_quat("Z", "Y").to_euler()
+    o["group"] = group
     bpy.context.scene.collection.objects.link(o)
 
 
@@ -293,24 +330,72 @@ def _blur(px, valid, passes):
     return px
 
 
-def bake_and_export(world, size=1024, samples=512, unlit=()):
-    """Joins objects per material, bakes one shared lightmap, writes <world>.glb and <world>_light.webp.
-    Materials named in `unlit` (flames, glass, neon) get no lightmap."""
+def _encode(img, size, path):
+    """Denoise, grow island edges, store as sRGB WebP relative to a scale factor, which is returned."""
+    px = np.empty(size * size * 4, np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(size, size, 4)
+    valid = px[..., 3] > 0.5
+    rgb = _blur(px[..., :3].copy(), valid, 3)
+    print(path.name, "coverage", round(float(valid.mean()), 3), "mean", rgb[valid].mean(0))
+    for _ in range(4):  # so filtering never picks up black
+        acc, wt = np.zeros_like(rgb), np.zeros(valid.shape, np.float32)
+        for d in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+            w = np.roll(valid, d, (0, 1)).astype(np.float32)
+            acc += np.roll(rgb, d, (0, 1)) * w[..., None]
+            wt += w
+        grow = ~valid & (wt > 0)
+        rgb[grow] = acc[grow] / wt[grow][:, None]
+        valid = valid | grow
+    scale = max(1e-4, float(np.percentile(rgb[valid].max(1), 99.7)))
+    x = np.clip(rgb / scale, 0, 1)
+    out = np.ones((size, size, 4), np.float32)
+    out[..., :3] = np.where(x <= 0.0031308, x * 12.92, 1.055 * np.power(x, 1 / 2.4) - 0.055)
+    save = bpy.data.images.new("light", size, size)
+    save.pixels.foreach_set(out.ravel())
+    save.filepath_raw = str(path)
+    save.file_format = "WEBP"
+    save.save(quality=86)
+    return scale
+
+
+def _join_by_material(unlit):
+    groups, lit = {}, []
+    for o in [o for o in bpy.context.scene.objects if o.type == "MESH"]:
+        if o.name.startswith("prop_"):
+            groups[o.name] = [o]
+        else:
+            groups.setdefault(o.data.materials[0].name if len(o.data.materials) == 1 else o.name, []).append(o)
+    for name, obs in groups.items():
+        o = join(obs, name) if len(obs) > 1 else obs[0]
+        o.name = name
+        if o.data.materials[0].name not in unlit:
+            lit.append(o)
+    return lit
+
+
+def export(world):
+    for o in list(bpy.context.scene.objects):
+        if o.type == "LIGHT":
+            bpy.data.objects.remove(o)
+    OUT.mkdir(parents=True, exist_ok=True)
+    bpy.ops.export_scene.gltf(
+        filepath=str(OUT / f"{world}.glb"), export_format="GLB", export_extras=True, export_apply=True,
+        export_image_format="WEBP", export_image_quality=80, export_animations=False,
+        export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=6,
+        export_draco_position_quantization=14, export_draco_normal_quantization=10,
+        export_draco_texcoord_quantization=14)
+    print("done", world, "glb KB", (OUT / f"{world}.glb").stat().st_size // 1024)
+
+
+def bake_and_export(world, size=1024, samples=128, unlit=()):
+    """Joins objects per material, bakes one lightmap per light group (<world>_main.webp, <world>_amb.webp),
+    writes <world>.glb. Materials named in `unlit` (flames, glass, neon) get no lightmap and are left out of the bake."""
     sc = bpy.context.scene
-    groups = {}
-    for o in [o for o in sc.objects if o.type == "MESH"]:
-        groups.setdefault(o.data.materials[0].name if len(o.data.materials) == 1 else o.name, []).append(o)
-    lit = []
-    for mat, obs in groups.items():
-        bpy.ops.object.select_all(action="DESELECT")
-        for o in obs:
-            o.select_set(True)
-        bpy.context.view_layer.objects.active = obs[0]
-        if len(obs) > 1:
-            bpy.ops.object.join()
-        obs[0].name = mat
-        if mat not in unlit:
-            lit.append(obs[0])
+    OUT.mkdir(parents=True, exist_ok=True)
+    lit = _join_by_material(unlit)
+    for o in sc.objects:
+        o.hide_render = o.type == "MESH" and o not in lit
 
     bpy.ops.object.select_all(action="DESELECT")
     for o in lit:
@@ -327,66 +412,50 @@ def bake_and_export(world, size=1024, samples=512, unlit=()):
 
     img = bpy.data.images.new("bake", size, size, float_buffer=True, alpha=True)
     img.generated_color = (0, 0, 0, 0)
+    mats = {s.material for o in lit for s in o.material_slots}
+    for m in mats:
+        nt = m.node_tree
+        for n in nt.nodes:
+            n.select = False
+        t = nt.nodes.new("ShaderNodeTexImage")
+        t.name, t.image, t.select = "BAKE", img, True
+        uv = nt.nodes.new("ShaderNodeUVMap")
+        uv.name, uv.uv_map = "BAKEUV", "Light"
+        nt.links.new(uv.outputs[0], t.inputs[0])
+        nt.nodes.active = t
     for o in lit:
-        for slot in o.material_slots:
-            nt = slot.material.node_tree
-            for n in nt.nodes:
-                n.select = False
-            t = nt.nodes.new("ShaderNodeTexImage")
-            t.name, t.image, t.select = "BAKE", img, True
-            uv = nt.nodes.new("ShaderNodeUVMap")
-            uv.name, uv.uv_map = "BAKEUV", "Light"
-            nt.links.new(uv.outputs[0], t.inputs[0])
-            nt.nodes.active = t
         o.data.uv_layers["UVMap"].active_render = True
+    # Bake one merged stand-in: Blender sets the whole scene up again for every baked object.
+    copies = []
+    for o in lit:
+        c = o.copy()
+        c.data = o.data.copy()
+        c.data.transform(o.matrix_world)
+        c.matrix_world = Matrix()
+        sc.collection.objects.link(c)
+        o.hide_render = True
+        c.hide_render = False
+        copies.append(c)
+    target = join(copies, "bake_target")
+    target.data.uv_layers["UVMap"].active_render = True
+    bpy.ops.object.select_all(action="DESELECT")
+    target.select_set(True)
+    bpy.context.view_layer.objects.active = target
     sc.cycles.samples = samples
     sc.cycles.max_bounces = 6
     sc.cycles.sample_clamp_indirect = 4
-    sc.render.bake.margin = 0
-    t0 = time.time()
-    bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, margin=0, use_clear=True)
-
-    print("bake seconds", round(time.time() - t0))
-    px = np.empty(size * size * 4, np.float32)
-    img.pixels.foreach_get(px)
-    px = px.reshape(size, size, 4)
-    valid, rgb = px[..., 3] > 0.5, _blur(px[..., :3].copy(), px[..., 3] > 0.5, 2)
-    print("coverage", round(float(valid.mean()), 3), "mean", rgb[valid].mean(0))
-    for _ in range(4):  # grow islands so filtering never picks up black
-        acc, wt = np.zeros_like(rgb), np.zeros(valid.shape, np.float32)
-        for d in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
-            w = np.roll(valid, d, (0, 1)).astype(np.float32)
-            acc += np.roll(rgb, d, (0, 1)) * w[..., None]
-            wt += w
-        grow = ~valid & (wt > 0)
-        rgb[grow] = acc[grow] / wt[grow][:, None]
-        valid = valid | grow
-    scale = float(np.percentile(rgb[valid].max(1), 99.7))
-    x = np.clip(rgb / scale, 0, 1)
-    enc = np.where(x <= 0.0031308, x * 12.92, 1.055 * np.power(x, 1 / 2.4) - 0.055)
-    out = np.ones((size, size, 4), np.float32)
-    out[..., :3] = enc
-    save = bpy.data.images.new("light", size, size)
-    save.pixels.foreach_set(out.ravel())
-    save.filepath_raw = str(OUT / f"{world}_light.webp")
-    save.file_format = "WEBP"
-    OUT.mkdir(parents=True, exist_ok=True)
-    save.save(quality=88)
-
-    for o in lit:
-        for slot in o.material_slots:
-            nt = slot.material.node_tree
-            for n in ("BAKE", "BAKEUV"):
-                if n in nt.nodes:
-                    nt.nodes.remove(nt.nodes[n])
-    for o in list(sc.objects):
-        if o.type == "LIGHT":
-            bpy.data.objects.remove(o)
-    sc["lightScale"] = scale
-    bpy.ops.export_scene.gltf(
-        filepath=str(OUT / f"{world}.glb"), export_format="GLB", export_extras=True, export_apply=True,
-        export_image_format="WEBP", export_image_quality=80, export_animations=False,
-        export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=6,
-        export_draco_position_quantization=14, export_draco_normal_quantization=10,
-        export_draco_texcoord_quantization=14)
-    print("lightScale", scale, "glb KB", (OUT / f"{world}.glb").stat().st_size // 1024)
+    for group in ("main", "amb"):
+        for o in sc.objects:
+            if o.type == "LIGHT":
+                o.hide_render = o["group"] != group
+        t0 = time.time()
+        bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, margin=0, use_clear=True)
+        print("bake seconds", round(time.time() - t0), flush=True)
+        sc[group + "Scale"] = _encode(img, size, OUT / f"{world}_{group}.webp")
+    bpy.data.objects.remove(target)
+    for m in mats:
+        for n in ("BAKE", "BAKEUV"):
+            m.node_tree.nodes.remove(m.node_tree.nodes[n])
+    for o in sc.objects:
+        o.hide_render = False
+    export(world)

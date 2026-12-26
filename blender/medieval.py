@@ -123,7 +123,7 @@ for s, z in ((1, -4.6), (-1, -4.6)):
         box("jamb", (x, 1.4, z + dz), (0.3, 2.7, 0.22), stone, T, 0.03, grain="u")
     for y in (0.12, 2.68):
         box("sill", (x, y, z), (0.36, 0.24, 0.86), stone, T, 0.03, grain="u")
-    area((s * (W - 0.25), 1.4, z), (s * 2, FLOOR, z + 2.4), (0.3, 2.2), 110, (0.42, 0.58, 1.0))
+    area((s * (W - 0.25), 1.4, z), (s * 2, FLOOR, z + 2.4), (0.3, 2.2), 150, (0.42, 0.58, 1.0), "amb")
 
 
 # ---- candles
@@ -241,9 +241,19 @@ for x, z, r in ((-3.3, 1.75, 0.17), (-3.35, -0.6, 0.2), (3.5, -5.55, 0.17)):
     y = -1.61 if x < 0 else -1.54
     lathe("bowl", [(0.0, 0), (r * 0.5, 0), (r, 0.075), (r * 0.94, 0.08), (r * 0.45, 0.02), (0.0, 0.015)], (x, y, z), brass, 14)
 
-chest = import_model("treasure_chest", 6500, 1024)
-place(chest, (0, FLOOR, -5.25), 0, 1.75)
-bpy.data.objects.remove(chest)
+body, lid = import_model("treasure_chest", 6500, 1024, split=lambda n: "lid" in n)
+place(body, (0, FLOOR, -5.25), 0, 1.75)
+hinge = max(v.co.y for v in lid.data.vertices), min(v.co.z for v in lid.data.vertices)
+prop(place(lid, (0, FLOOR, -5.25), 0, 1.75), "lid", (0, FLOOR + hinge[1] * 1.75, -5.25 - hinge[0] * 1.75))
+bpy.data.objects.remove(body)
+bpy.data.objects.remove(lid)
+gold = plain("gold", (1.0, 0.68, 0.2), 0.28, 1.0)
+for i in range(46):  # coins under the lid
+    a, r = rng.random() * 6.28, rng.random() ** 0.5
+    x, z = 0.62 * r * math.cos(a), 0.24 * r * math.sin(a)
+    q = Matrix.Rotation(rng.uniform(-0.5, 0.5), 3, "X") @ Matrix.Rotation(rng.uniform(-0.5, 0.5), 3, "Y")
+    o = lathe("coin", [(0, 0), (0.045, 0), (0.045, 0.012), (0, 0.012)], (0, 0, 0), gold, 8, False)
+    o.data.transform(Matrix.Translation(V(x, FLOOR + 0.60 + 0.07 * (1 - r), -5.25 + z)) @ q.to_4x4())
 barrel = import_model("wine_barrel_01", 1500)
 for x, z, r, k in ((-5.55, 4.0, 0.3, 1.25), (-5.45, 5.3, 1.9, 1.25), (-4.25, 5.65, 3.0, 1.25), (5.6, -3.95, 0.8, 1.15), (5.55, 5.5, 2.2, 1.25)):
     place(barrel, (x, FLOOR, z), r, k)
@@ -258,4 +268,4 @@ bpy.data.objects.remove(door)
 light((0, 0.8, 5.2), 26, FIRE, 0.2)
 
 if "noexport" not in sys.argv:
-    bake_and_export("medieval", 1024, 32 if DRAFT else 256, unlit=("flame", "moon"))
+    bake_and_export("medieval", 512 if DRAFT else 1024, 8 if DRAFT else 128, unlit=("flame", "moon"))

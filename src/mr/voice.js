@@ -35,7 +35,7 @@ registerProcessor('vosk-tap', Tap);`;
 // Optional: onLevel(0..1) gets the loudness of each audio batch; onUnclear() runs when speech matched no known word.
 export function startVoice({ modelUrl, words, onText, onState, onLevel, onUnclear }) {
   const state = (s, msg) => { try { onState && onState(s, msg); } catch (e) { console.error(e); } };
-  let stopped = false;
+  let stopped = false, muted = false;
   let model, stream, ctx, node, source, loadTimer, heardTimer, cancel;
   const cancelled = new Promise((resolve) => { cancel = resolve; });
 
@@ -142,7 +142,7 @@ export function startVoice({ modelUrl, words, onText, onState, onLevel, onUnclea
 
       source = ctx.createMediaStreamSource(stream);
       const feed = (f32) => {
-        if (stopped) return;
+        if (stopped || muted) return;
         if (onLevel) {
           let sum = 0;
           for (let i = 0; i < f32.length; i++) sum += f32[i] * f32[i];
@@ -180,5 +180,7 @@ export function startVoice({ modelUrl, words, onText, onState, onLevel, onUnclea
     state('listening');
   };
 
-  return Object.assign(run().then(() => ({ stop })), { stop });
+  // Muted: the sound is dropped, so the page can talk without hearing itself.
+  const setMuted = (on) => { muted = on; };
+  return Object.assign(run().then(() => ({ stop })), { stop, setMuted });
 }

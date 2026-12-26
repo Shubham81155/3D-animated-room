@@ -10,7 +10,8 @@ test('every registered world is a theme and names its files', () => {
   for (const [name, w] of Object.entries(WORLDS)) {
     assert.ok(THEME_ORDER.includes(name), name);
     assert.match(w.glb, /\.glb$/);
-    assert.match(w.lightmap, /\.webp$/);
+    assert.ok(w.sky || (w.main && w.amb), name);
+    assert.equal(w.lights.length, 2, 'a constant number of live lights, or every material recompiles');
   }
 });
 
@@ -64,4 +65,14 @@ test('covering part-way through a reveal shrinks from where it was', () => {
   r.cover(() => {});
   r.tick(1 / 60);
   assert.ok(r.radius <= at && r.radius > 0);
+});
+
+test('a wide world is revealed all the way to its own radius', () => {
+  const r = createReveal();
+  r.full = 50;
+  r.begin();
+  let widest = 0;
+  for (let i = 0; i < 300 && r.phase === 'revealing'; i++) { widest = r.radius; r.tick(0.01); }
+  assert.ok(widest > 45 && widest <= 50, `reached ${widest}`);
+  assert.equal(r.radius, Infinity);
 });

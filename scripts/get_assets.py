@@ -11,8 +11,12 @@ import urllib.request
 
 CACHE = pathlib.Path(__file__).resolve().parent.parent / "blender" / "cache"
 API = "https://api.polyhaven.com/files/"
-TEXTURES = ["castle_wall_slates", "monastery_stone_floor", "rough_wood", "dark_wooden_planks", "quatrefoil_jacquard_fabric"]
-MODELS = ["treasure_chest", "wine_barrel_01", "kite_shield", "large_castle_door"]
+TEXTURES = ["castle_wall_slates", "monastery_stone_floor", "rough_wood", "dark_wooden_planks", "quatrefoil_jacquard_fabric",
+            "wood_planks", "bark_brown_02", "rustic_stone_wall", "poly_wool_herringbone", "concrete_floor_worn_001",
+            "concrete_wall_008", "metal_plate_02"]
+MODELS = ["treasure_chest", "wine_barrel_01", "kite_shield", "large_castle_door", "metal_office_desk", "modern_arm_chair_01",
+          "television_02", "potted_plant_04", "ocean_buoy"]
+SKIES = ["belfast_sunset_puresky"]
 
 
 def get(url):
@@ -34,7 +38,9 @@ def save(entry, path):
 def jobs_for(slug, kind):
     files = json.loads(get(API + slug))
     base = CACHE / slug
-    if kind == "model":
+    if kind == "sky":
+        yield files["hdri"]["2k"]["hdr"], base / "sky.hdr"
+    elif kind == "model":
         g = files["gltf"]["1k"]["gltf"]
         yield g, base / f"{slug}.gltf"
         for rel, entry in g["include"].items():
@@ -49,7 +55,8 @@ def jobs_for(slug, kind):
 
 def main():
     with cf.ThreadPoolExecutor(8) as ex:
-        lists = ex.map(lambda a: list(jobs_for(*a)), [(t, "tex") for t in TEXTURES] + [(m, "model") for m in MODELS])
+        lists = ex.map(lambda a: list(jobs_for(*a)), [(t, "tex") for t in TEXTURES] + [(m, "model") for m in MODELS]
+                       + [(s, "sky") for s in SKIES])
         jobs = [j for l in lists for j in l]
         list(ex.map(lambda j: save(*j), jobs))
     print(f"{len(jobs)} files ready in {CACHE}")

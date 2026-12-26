@@ -20,11 +20,12 @@ for (const [name, w] of Object.entries(WORLDS)) {
       if (n.mesh === undefined) continue;
       for (const p of g.meshes[n.mesh].primitives) { triangles += g.accessors[p.indices].count / 3; draws++; }
     }
-    const bytes = statSync(at(w.glb)).size + statSync(at(w.lightmap)).size;
+    const bytes = [w.glb, w.main, w.amb, w.sky].filter(Boolean).reduce((n, f) => n + statSync(at(f)).size, 0);
     console.log(`${name}: ${triangles} triangles, ${draws} draws, ${(bytes / 1048576).toFixed(2)} MB`);
     assert.ok(triangles <= BUDGET.triangles, `${triangles} triangles`);
     assert.ok(draws <= BUDGET.draws, `${draws} draw calls`);
     assert.ok(bytes <= BUDGET.bytes, `${bytes} bytes`);
-    assert.ok(g.scenes[0].extras.lightScale > 0, 'lightScale is exported');
+    if (w.main) assert.ok(g.scenes[0].extras.mainScale > 0 && g.scenes[0].extras.ambScale > 0, 'light scales are exported');
+    if (w.things.some((t) => t.id === 'lid')) assert.ok(g.nodes.some((n) => n.name === 'prop_lid'), 'the lid is a separate part');
   });
 }

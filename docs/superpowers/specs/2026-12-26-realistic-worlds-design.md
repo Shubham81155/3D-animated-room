@@ -37,3 +37,9 @@ The "showpiece" purpose is our reading; the user approved it without comment.
 ## Left to the builder
 Layouts, asset picks, texture sizes, compression, quality tiers, how cubes hand over to the room.
 If a world's assets fail to load, the existing cube world remains playable.
+
+## Addition (user, 2026-12-26: "more interactive and realistic. The orb should respond too")
+- Each world bakes two lightmaps, switchable light (fire, neon) and ambient light (moon, day, city), so lights really go on and off.
+- Clicking a thing uses it; clicking the orb (or E) changes world. A spark flies from the orb to the thing.
+- The orb answers voice requests out loud with the computer's own voice and does not hear itself. No music, no story captions.
+- Voice also covers lights on/off, open/close, hello, help, where am I.

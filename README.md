@@ -1,6 +1,6 @@
 # Animated Room
 
-A glowing orb transforms a voxel room between themed worlds (Minecraft → Medieval → Cyberpunk → Ocean → loop) through a vortex of cubes. The cubes are one instanced Three.js mesh animated on the GPU. When they settle in the medieval world, they lock into a detailed room with PBR materials and light baked in Blender; the other worlds are still cubes.
+A glowing orb transforms a voxel room between themed worlds (Minecraft → Medieval → Cyberpunk → Ocean → loop) through a vortex of cubes. The cubes are one instanced Three.js mesh animated on the GPU. When they settle, they lock into a detailed world with PBR materials, light baked in Blender, and things you can use.
 
 ![The room mid-transformation: cubes swirling from Minecraft into the medieval world](docs/screenshots/vortex.jpg)
 
@@ -10,7 +10,7 @@ A glowing orb transforms a voxel room between themed worlds (Minecraft → Medie
 | --- | --- |
 | ![Minecraft world: wooden room with a stone fireplace and a pink orb](docs/screenshots/minecraft.jpg) | ![Medieval world: candlelit stone hall with timber beams, a tapestry and a glass orb](docs/screenshots/medieval.jpg) |
 | **Cyberpunk** | **Ocean** |
-| ![Cyberpunk world: neon city with a glowing pink silhouette](docs/screenshots/cyberpunk.jpg) | ![Ocean world: voxel waves under a setting sun and pink clouds](docs/screenshots/ocean.jpg) |
+| ![Cyberpunk world: rainy neon city behind a glowing cat, mirrored in a wet floor](docs/screenshots/cyberpunk.jpg) | ![Ocean world: rolling reflective water, a buoy and a setting sun](docs/screenshots/ocean.jpg) |
 
 ## Run
 
@@ -28,11 +28,20 @@ Three.js (0.170.0) is loaded from the jsdelivr CDN via an importmap, so you need
 
 You play the room; nothing advances on its own.
 
-- Desktop: `WASD` / arrow keys move; hold the mouse button and drag to look; click (without dragging) or `E` casts the orb (next world); `Q` goes back one world. `F` toggles pointer lock for continuous mouse-look (click then casts; `Esc` releases).
-- Touch: drag on the left half to move, drag on the right half to look; the round button (bottom-right) casts the orb.
-- Voice: press **Talk to the orb** (or `V`), allow the microphone, and wait for it to say it is ready, then say "orb" followed by `minecraft`, `medieval`, `cyberpunk`, `ocean`, `next` or `back`; "orb, take me to the ocean" works too. If the orb is busy it does what you last asked as soon as it is free. Speech is recognised on your computer and never uploaded. It needs the voice model: `python scripts/get_models.py` once.
-- The orb swells with your voice, so you can see that it hears you. The world's name alone ("ocean") works too.
+- Desktop: `WASD` / arrow keys move; hold the mouse button and drag to look. Click a thing to use it (table below). Click the orb or press `E` for the next world; `Q` goes back. `F` toggles pointer lock for continuous mouse-look (aim with the middle of the screen; a click on nothing casts; `Esc` releases).
+- Touch: drag on the left half to move, on the right half to look; tap things to use them; tap the orb or the round button for the next world.
+- Voice: press **Talk to the orb** (or `V`), allow the microphone, and wait for it to say it is ready. Start with "orb": "orb, take me to the ocean", "orb, next", "orb, back", "orb, lights off", "orb, light the candles", "orb, open the chest", "orb, where am I?", "orb, what can you do?". A world's name alone ("ocean") works too.
+- The orb answers aloud with a voice installed on your computer, and does not listen while it speaks. It swells with your voice, so you can see that it hears you. If it is busy it does what you last asked as soon as it is free.
+- Speech is recognised on your computer and never uploaded. It needs the voice model: `python scripts/get_models.py` once.
 - Casting by key or click is ignored while the cubes are flying.
+
+| World | Things to use |
+| --- | --- |
+| Minecraft | chest, fireplace and lantern (light on/off), window or bed (day/night) |
+| Medieval | treasure chest, any candles (light on/off), tapestry and banners |
+| Cyberpunk | neon sign (light on/off), screens (next picture), the cat |
+| Ocean | the water, the buoy |
+
 - Movement is clamped to the room walls (the ocean allows a larger area). Furniture has no collision.
 
 ## Tweaking
@@ -43,11 +52,11 @@ The picture resolution steps down by itself when frames run slow, and comes back
 
 ### Detailed rooms
 
-The finished rooms are in `assets/worlds/` (sources and licences: `assets/CREDITS.md`), so running the page needs nothing extra. If one cannot be loaded, its cube world stays. To rebuild one you need Blender 5.3:
+The finished rooms are in `assets/worlds/` (sources and licences: `assets/CREDITS.md`), so running the page needs nothing extra. If one cannot be loaded, its cube world stays. Each room has two baked lightmaps, one for fire or neon and one for moon, day or city light, so its lights can really be switched off. To rebuild one you need Blender 5.3:
 
 ```
 python scripts/get_assets.py                                        # CC0 sources into blender/cache/
-blender -b --factory-startup -P blender/medieval.py                 # add "-- draft" for a quick, noisy bake
+blender -b --factory-startup -P blender/medieval.py                 # or minecraft, cyberpunk, ocean; "-- draft" bakes quickly
 ```
 
 Each world must stay under 60,000 triangles, 60 draw calls and 5 MB; `tests/assets.test.mjs` checks this.
