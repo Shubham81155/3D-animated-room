@@ -11,6 +11,8 @@ import { createSilhouette } from './silhouette.js';
 import { CAPTIONS, wordAt } from './captions.js';
 import { createGovernor } from './quality.js';
 import { createWorlds } from './worlds/loader.js';
+import { startVoice } from './mr/voice.js';
+import { ASK_WORDS, parseAsk, worldFor } from './ask.js';
 import { createReveal } from './worlds/reveal.js';
 import { WORLDS } from './worlds/registry.js';
 
@@ -141,11 +143,67 @@ function start() {
   const castNext = () => cast(nextTheme(room.current));
   const castPrev = () => cast(prevTheme(room.current));
 
+  // ---- asking the orb by voice (recognised on this computer; nothing is uploaded) ----
+  const micBtn = document.getElementById('micBtn'), voiceStatus = document.getElementById('voiceStatus');
+  const REMEMBER = 'orb-voice';
+  const IDLE = 'Say \u201corb, ocean\u201d, \u201corb, next\u201d\u2026';
+  let voice = null, asked = null, saidUntil = 0;
+  const remember = (on) => { try { if (on) localStorage.setItem(REMEMBER, '1'); else localStorage.removeItem(REMEMBER); } catch (e) { /* storage blocked */ } };
+  const tell = (text, hold = 0) => { voiceStatus.textContent = text; saidUntil = hold && performance.now() + hold; };
+  function voiceOff(text = '') {
+    if (voice) voice.stop();
+    voice = null; asked = null;
+    orb.setListening(false);
+    micBtn.textContent = 'Talk to the orb';
+    micBtn.setAttribute('aria-pressed', 'false');
+    tell(text);
+  }
+  function voiceOn() {
+    micBtn.textContent = 'Stop listening';
+    micBtn.setAttribute('aria-pressed', 'true');
+    voice = startVoice({
+      modelUrl: 'models/vosk-model-small-en-us-0.15.tar.gz',
+      words: ASK_WORDS,
+      onText(text) {
+        console.log(`[orb] heard "${text}"`);
+        const request = parseAsk(text);
+        if (!request) return;
+        orb.flash();
+        asked = request; // carried out below, as soon as the orb is free
+        tell(`Heard: orb, ${request}`, 2500);
+      },
+      onState(s, message) {
+        if (s === 'loading') tell('Waking the orb\u2026');
+        else if (s === 'listening') { remember(true); orb.setListening(true); if (performance.now() > saidUntil) tell(IDLE); }
+        else if (s === 'error') voiceOff(message);
+      },
+    });
+  }
+  function toggleVoice() {
+    if (voice) { remember(false); voiceOff(); } else voiceOn();
+  }
+  micBtn.addEventListener('click', () => { micBtn.blur(); toggleVoice(); });
+  window.addEventListener('pagehide', () => { if (voice) voiceOff(); });
+  updaters.push(() => {
+    if (voice && saidUntil && performance.now() > saidUntil) tell(IDLE);
+    if (!asked || busy()) return;
+    const next = worldFor(asked, room.current);
+    asked = null;
+    if (next !== room.current) cast(next);
+    else tell(`You are already in ${next}`, 2500);
+  });
+  // Listening last time and the microphone still allowed: carry on without asking again.
+  try {
+    if (localStorage.getItem(REMEMBER) && navigator.permissions) {
+      navigator.permissions.query({ name: 'microphone' }).then((p) => { if (p.state === 'granted' && !voice) voiceOn(); }, () => {});
+    }
+  } catch (e) { /* storage blocked */ }
+
   // ---- input ----
   const touch = matchMedia('(pointer: coarse)').matches;
   if (hintEl) hintEl.textContent = touch
     ? 'Drag to look and move \u00b7 tap the orb button'
-    : 'Drag to look \u00b7 WASD move \u00b7 Click or E cast orb \u00b7 Q go back \u00b7 F mouse-lock';
+    : 'Drag to look \u00b7 WASD move \u00b7 Click or E cast orb \u00b7 Q go back \u00b7 V talk to the orb \u00b7 F mouse-lock';
   const canvas = renderer.domElement;
   const keys = Object.create(null);
   const input = { fx: 0, fz: 0 };
@@ -161,7 +219,8 @@ function start() {
   window.addEventListener('keydown', (e) => {
     keys[e.code] = true;
     if (e.repeat) return;
-    if (e.code === 'KeyE') castNext();
+    if (e.code === 'KeyV') toggleVoice();
+    else if (e.code === 'KeyE') castNext();
     else if (e.code === 'KeyQ') castPrev();
     else if (e.code === 'KeyF' && !touch) {
       if (locked()) document.exitPointerLock();

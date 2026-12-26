@@ -26,6 +26,15 @@
     box-shadow: 0 0 24px #4fc3ff; touch-action: none;
   }
   #app canvas { touch-action: none; }
+  #voice { position: fixed; right: 16px; top: 16px; display: flex; gap: 10px; align-items: center; flex-direction: row-reverse; pointer-events: none; }
+  #micBtn {
+    pointer-events: auto; cursor: pointer; border: 2px solid #fff8; border-radius: 999px; padding: 9px 16px;
+    background: rgba(0,0,0,0.6); color: #fff; font: 600 15px system-ui, sans-serif;
+  }
+  #micBtn[aria-pressed="true"] { border-color: #7dffb0; box-shadow: 0 0 14px #7dffb088; }
+  #micBtn:focus-visible { outline: 3px solid #8cf; }
+  #voiceStatus { color: #fff; background: rgba(0,0,0,0.6); border-radius: 8px; padding: 6px 12px; font: 600 14px system-ui, sans-serif; max-width: 50vw; }
+  #voiceStatus:empty { display: none; }
 </style>
 <script type="importmap">
 {
@@ -40,6 +49,7 @@
 <div id="app"></div>
 <div id="caption"></div>
 <div id="hint"></div>
+<div id="voice"><button id="micBtn" type="button" aria-pressed="false">Talk to the orb</button><div id="voiceStatus" role="status"></div></div>
 <button id="castBtn" aria-label="Cast orb"></button>
 <script type="module" src="src/main.js"></script>
 </body>

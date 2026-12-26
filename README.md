@@ -30,7 +30,8 @@ You play the room; nothing advances on its own.
 
 - Desktop: `WASD` / arrow keys move; hold the mouse button and drag to look; click (without dragging) or `E` casts the orb (next world); `Q` goes back one world. `F` toggles pointer lock for continuous mouse-look (click then casts; `Esc` releases).
 - Touch: drag on the left half to move, drag on the right half to look; the round button (bottom-right) casts the orb.
-- Casting is ignored while a transition is running.
+- Voice: press **Talk to the orb** (or `V`), allow the microphone, and say "orb" followed by `minecraft`, `medieval`, `cyberpunk`, `ocean`, `next` or `back`; "orb, take me to the ocean" works too. If the orb is busy it does what you last asked as soon as it is free. Speech is recognised on your computer and never uploaded. It needs the voice model: `python scripts/get_models.py` once.
+- Casting by key or click is ignored while a transition is running.
 - Movement is clamped to the room walls (the ocean allows a larger area). Furniture has no collision.
 
 ## Tweaking
