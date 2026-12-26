@@ -11,7 +11,8 @@ export const ASK_WORDS = ['orb', ...TRAVEL, ...FILLER];
 function meaning(words) {
   const has = (...any) => any.some((w) => words.includes(w));
   if (has('where')) return 'where';
-  const travel = words.find((w) => TRAVEL.includes(w));
+  // "take me back to the ocean" means the ocean
+  const travel = words.find((w) => THEME_ORDER.includes(w)) || words.find((w) => TRAVEL.includes(w));
   if (travel) return travel;
   if (has('light', 'lights', 'candles', 'fire', 'neon', 'torches')) {
     if (has('off', 'out')) return 'off';

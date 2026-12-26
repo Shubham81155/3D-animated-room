@@ -8,11 +8,12 @@ import { SCENES } from './scenes.js';
 const DRACO = 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/';
 const MAPS = ['map', 'normalMap', 'roughnessMap', 'emissiveMap'];
 
-/** Loads the detailed worlds and shows one at a time. A world that fails to load simply stays a cube world. */
-export function createWorlds(scene, camera, renderer) {
+/** Loads the detailed worlds and shows one at a time. A world that fails to load simply stays a cube world.
+ *  `target`: what the page draws into; shaders are built for it in advance. */
+export function createWorlds(scene, camera, renderer, target) {
   const gltf = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath(DRACO));
   const textures = new THREE.TextureLoader();
-  const ready = new Map(), pending = new Map();
+  const ready = new Map(), pending = new Map(), failed = new Set();
   let shown = null;
 
   /** Reflections: the baked world photographed once from its middle. */
@@ -70,7 +71,11 @@ export function createWorlds(scene, camera, renderer) {
     // Compile both variants and upload textures now, not on the first visible frame.
     for (const v of ['solid', 'cut']) {
       for (const m of meshes) m.material = m.userData[v];
-      await renderer.compileAsync(group, camera, scene);
+      // Shaders differ between drawing to the screen and into the effects chain; build the ones really used.
+      renderer.setRenderTarget(target);
+      const compiled = renderer.compileAsync(group, camera, scene);
+      renderer.setRenderTarget(null);
+      await compiled;
     }
     for (const mat of world.materials) for (const k of [...MAPS, 'lightMap']) if (mat[k]) renderer.initTexture(mat[k]);
     if (amb) renderer.initTexture(amb);
@@ -80,11 +85,14 @@ export function createWorlds(scene, camera, renderer) {
   return {
     get(name) { return ready.get(name) || null; },
     get shown() { return shown; },
+    /** True while a detailed world is still on its way (neither ready nor failed). */
+    waiting(name) { return !!WORLDS[name] && !ready.has(name) && !failed.has(name); },
     /** Resolves to the world, or null if it has no detailed room or could not be loaded. Never rejects. */
     load(name) {
       if (!WORLDS[name]) return Promise.resolve(null);
       if (!pending.has(name)) {
         pending.set(name, build(name).then((w) => { ready.set(name, w); return w; }, (err) => {
+          failed.add(name);
           console.warn(`World "${name}" could not be loaded; keeping its cubes.`, err);
           return null;
         }));

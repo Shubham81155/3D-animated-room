@@ -51,3 +51,9 @@ test('the orb has a short answer for everything it understands', () => {
   assert.match(replyFor('where', { world: 'cyberpunk' }), /city/i);
   assert.match(replyFor('open', { world: 'ocean', done: false }), /nothing|no /i);
 });
+
+test('a named world beats "back" and "next" in the same sentence', () => {
+  assert.equal(parseAsk('orb take me back to the ocean'), 'ocean');
+  assert.equal(parseAsk('orb go back to minecraft'), 'minecraft');
+  assert.equal(parseAsk('orb change the next room to ocean'), 'ocean');
+});

@@ -84,6 +84,8 @@ export function startVoice({ modelUrl, words, onText, onState, onLevel, onUnclea
 
   const run = async () => {
     state('loading', 'Loading the on-device voice model…');
+    await null; // errors must not arrive before the caller has our return value
+    if (stopped) return;
 
     // Microphone first, so permission problems show up before the big download.
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -123,7 +125,16 @@ export function startVoice({ modelUrl, words, onText, onState, onLevel, onUnclea
 
     try {
       ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') await Promise.race([ctx.resume(), cancelled]);
+      if (ctx.state === 'suspended') {
+        // Started without a click (voice remembered from last time): the browser may wait for one.
+        const wake = () => { ctx.resume().catch(() => {}); };
+        const asleep = setTimeout(() => state('asleep'), 300);
+        for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, wake, true);
+        try { await Promise.race([ctx.resume(), cancelled]); } finally {
+          clearTimeout(asleep);
+          for (const type of ['pointerdown', 'keydown']) window.removeEventListener(type, wake, true);
+        }
+      }
       if (stopped) return;
       const grammar = JSON.stringify([...words.map((w) => SPOKEN_AS[w] || w), '[unk]']);
       const recognizer = new model.KaldiRecognizer(ctx.sampleRate, grammar);

@@ -86,7 +86,7 @@ function start() {
   updaters.push((dt) => room.update(dt));
   window.__room = room;
 
-  const worlds = createWorlds(scene, camera, renderer);
+  const worlds = createWorlds(scene, camera, renderer, composer.renderTarget1);
   const reveal = createReveal();
   const lampColor = new THREE.Color();
   let lampLevel = 1;
@@ -115,6 +115,8 @@ function start() {
   // A room that is still appearing may be left at once; only the cube flight and the cover-up must finish.
   const casting = () => room.busy || reveal.phase === 'covering';
   const busy = () => room.busy || reveal.phase === 'revealing' || reveal.phase === 'covering';
+  // The things of this world cannot be used yet, but will be soon.
+  const settling = () => busy() || worlds.waiting(room.current);
 
   const orb = createOrb(scene, camera, { glass: true, light: true });
   orb.setColor(PALETTES[room.current].orb);
@@ -188,13 +190,13 @@ function start() {
   const REMEMBER = 'orb-voice';
   const IDLE = 'Say \u201corb, ocean\u201d or \u201corb, lights off\u201d\u2026';
   const speech = createSpeech((on) => { orb.setTalking(on); orb.setVoice(0); if (voice) voice.setMuted(on); });
-  let voice = null, asked = null, saidUntil = 0, quietSince = 0;
+  let voice = null, asked = null, saidUntil = 0, quietSince = 0, micWorks = false;
   const remember = (on) => { try { if (on) localStorage.setItem(REMEMBER, '1'); else localStorage.removeItem(REMEMBER); } catch (e) { /* storage blocked */ } };
   const tell = (text, hold = 0) => { voiceStatus.textContent = text; saidUntil = hold && performance.now() + hold; };
   function voiceOff(text = '') {
     if (voice) voice.stop();
     speech.stop();
-    voice = null; asked = null; quietSince = 0;
+    voice = null; asked = null; quietSince = 0; micWorks = false;
     orb.setVoice(0);
     orb.setListening(false);
     micBtn.textContent = 'Talk to the orb';
@@ -218,13 +220,14 @@ function start() {
       onLevel(v) {
         const now = performance.now();
         orb.setVoice(Math.min(1, v * 12));
-        if (v > 0.002) quietSince = now;
-        else if (now - quietSince > 8000 && now > saidUntil) {
+        if (v > 0.0005) micWorks = true; // from then on, silence is just silence
+        else if (!micWorks && now - quietSince > 8000 && now > saidUntil) {
           tell('No sound from the microphone. Is the right one selected, and not muted?', 4000);
         }
       },
       onState(s, message) {
         if (s === 'loading') tell('Waking the orb\u2026 one moment before you speak');
+        else if (s === 'asleep') tell('Click anywhere to wake the orb');
         else if (s === 'listening') { remember(true); orb.setListening(true); if (!quietSince) quietSince = performance.now(); if (performance.now() > saidUntil) tell(IDLE); }
         else if (s === 'error') voiceOff(message);
       },
@@ -254,7 +257,7 @@ function start() {
   updaters.push(() => {
     if (voice && saidUntil && performance.now() > saidUntil) tell(IDLE);
     // Travel may interrupt a room that is still appearing; using its things has to wait until it is there.
-    if (!asked || casting() || (!isTravel(asked) && busy())) return;
+    if (!asked || casting() || (!isTravel(asked) && settling())) return;
     const request = asked;
     asked = null;
     answer(request);
@@ -303,7 +306,9 @@ function start() {
     if (e.pointerType === 'mouse') {
       if (locked()) { // aim with the middle of the screen; anything else means the orb
         const hit = under(window.innerWidth / 2, window.innerHeight / 2);
-        if (hit && hit.point) use(hit.id, hit.point); else castNext();
+        if (hit && hit.point) use(hit.id, hit.point);
+        else if (!hit && settling()) orb.shrug(); // probably aimed at something that is still appearing
+        else castNext();
         return;
       }
       drag.id = e.pointerId; drag.x0 = drag.x = e.clientX; drag.y0 = drag.y = e.clientY; drag.moved = false;
@@ -340,6 +345,7 @@ function start() {
     if (e.pointerId === drag.id) {
       drag.id = -1;
       if (e.type === 'pointerup' && !drag.moved) clickAt(e.clientX, e.clientY);
+      drag.moved = false;
       return;
     }
     if (tap && e.pointerId === tap.id) {
