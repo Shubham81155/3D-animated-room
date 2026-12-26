@@ -5,7 +5,6 @@ import { buildTheme, VOXEL_COUNT, VOXEL_SIZE } from './voxels.js';
 const MAX_DELAY = 0.8;
 const FLIGHT = 2.2;
 const TOTAL = MAX_DELAY + FLIGHT;
-const TWO_PI = Math.PI * 2;
 
 const dataCache = new Map();
 
@@ -30,7 +29,11 @@ function themeData(name) {
     const k = 1 + 0.55 * (v.glow || 0); // glow > 0 pushes colour above 1.0 (picked up as emissive + bloom)
     col[n * 3] = c.r * k; col[n * 3 + 1] = c.g * k; col[n * 3 + 2] = c.b * k;
   }
-  d = { pos, col };
+  d = {
+    // One GPU buffer per theme, uploaded once; a cast only swaps which buffers are bound.
+    pos: new THREE.InstancedBufferAttribute(pos, 3),
+    col: new THREE.InstancedBufferAttribute(col, 3),
+  };
   dataCache.set(name, d);
   return d;
 }
@@ -38,131 +41,111 @@ function themeData(name) {
 /** Pre-build all theme data (call when idle) so transitions don't hitch. */
 export function warm() { for (const n of THEME_ORDER) themeData(n); }
 
-const easeInOutCubic = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+// Runs once per cube vertex. p, e, bulge: progress of this cube's flight; reveal: hand-over to the detailed room.
+const VERTEX_HEAD = /* glsl */`
+attribute vec3 aSrc, aDst, aSrcCol, aDstCol;
+attribute vec2 aRnd; // delay, swell
+uniform float uTime, uWaveT, uWaveAmp, uReveal;
+varying vec3 vCube;
+vec3 cubeAt; float cubeCos, cubeSin, cubeScale;
+vec3 cubeSpin(vec3 v) { return vec3(v.x * cubeCos + v.z * cubeSin, v.y, -v.x * cubeSin + v.z * cubeCos); }
+void placeCube() {
+  float p = clamp((uTime - aRnd.x) / ${FLIGHT.toFixed(3)}, 0.0, 1.0);
+  float q = -2.0 * p + 2.0;
+  float e = p < 0.5 ? 4.0 * p * p * p : 1.0 - q * q * q * 0.5;
+  vec3 src = aSrc;
+  if (src.y < 0.0 && src.z > -30.0)
+    src.y += (sin(src.x * 0.9 - uWaveT * 1.8) * 0.18 + sin(src.z * 0.7 + uWaveT * 1.3) * 0.14) * uWaveAmp;
+  vec3 c = mix(src, aDst, e);
+  float bulge = sin(3.14159265 * e);
+  c.xz *= 1.0 + aRnd.y * bulge;
+  float ang = (1.0 - e) * 6.2831853 * step(1e-6, p);
+  cubeCos = cos(ang); cubeSin = sin(ang);
+  cubeAt = cubeSpin(c);
+  cubeAt.y += bulge * (aRnd.y - 0.8) * 2.0;
+  cubeScale = smoothstep(uReveal - 1.2, uReveal, distance(cubeAt, vec3(0.0, 1.0, 0.0)));
+  vCube = mix(aSrcCol, aDstCol, e);
+}
+`;
 
 export function createRoom(scene, initial = 'minecraft') {
-  const geo = new THREE.BoxGeometry(VOXEL_SIZE * 0.96, VOXEL_SIZE * 0.96, VOXEL_SIZE * 0.96);
+  const box = new THREE.BoxGeometry(VOXEL_SIZE * 0.96, VOXEL_SIZE * 0.96, VOXEL_SIZE * 0.96);
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.index = box.index;
+  geo.setAttribute('position', box.attributes.position);
+  geo.setAttribute('normal', box.attributes.normal);
+  geo.instanceCount = VOXEL_COUNT;
+
+  const uniforms = { uTime: { value: 0 }, uWaveT: { value: 0 }, uWaveAmp: { value: 0 }, uReveal: { value: 0 } };
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.05 });
-  // Colours above 1.0 (glow voxels) also feed the emissive term so they stay bright in shadow and bloom.
   mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <emissivemap_fragment>',
-      `#include <emissivemap_fragment>
-      #ifdef USE_COLOR
-        float vm = max(vColor.r, max(vColor.g, vColor.b));
-        totalEmissiveRadiance += vColor.rgb * (clamp(vm - 1.0, 0.0, 6.0) / max(vm, 1.0));
-      #endif`
-    );
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + VERTEX_HEAD)
+      .replace('#include <beginnormal_vertex>', 'placeCube();\nvec3 objectNormal = cubeSpin(normal);')
+      .replace('#include <begin_vertex>', 'vec3 transformed = cubeAt + cubeSpin(position) * cubeScale;');
+    // Colours above 1.0 (glow voxels) also feed the emissive term so they stay bright in shadow and bloom.
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCube;')
+      .replace('#include <color_fragment>', 'diffuseColor.rgb *= vCube;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float vm = max(vCube.r, max(vCube.g, vCube.b));
+        totalEmissiveRadiance += vCube * (clamp(vm - 1.0, 0.0, 6.0) / max(vm, 1.0));`);
   };
 
-  const mesh = new THREE.InstancedMesh(geo, mat, VOXEL_COUNT);
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(VOXEL_COUNT * 3), 3);
-  mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  const rnd = new THREE.InstancedBufferAttribute(new Float32Array(VOXEL_COUNT * 2), 2);
+  geo.setAttribute('aRnd', rnd);
+  const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   scene.add(mesh);
 
-  const m = mesh.instanceMatrix.array;
-  const cols = mesh.instanceColor.array;
-  const delays = new Float32Array(VOXEL_COUNT);
-  const swell = new Float32Array(VOXEL_COUNT);
-
-  function writeStatic(data) {
-    const p = data.pos;
-    for (let i = 0; i < VOXEL_COUNT; i++) {
-      const o = i * 16;
-      m[o] = 1; m[o + 1] = 0; m[o + 2] = 0; m[o + 3] = 0;
-      m[o + 4] = 0; m[o + 5] = 1; m[o + 6] = 0; m[o + 7] = 0;
-      m[o + 8] = 0; m[o + 9] = 0; m[o + 10] = 1; m[o + 11] = 0;
-      m[o + 12] = p[i * 3]; m[o + 13] = p[i * 3 + 1]; m[o + 14] = p[i * 3 + 2]; m[o + 15] = 1;
-    }
-    cols.set(data.col);
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.instanceColor.needsUpdate = true;
+  function bind(from, to) {
+    const src = themeData(from), dst = themeData(to);
+    geo.setAttribute('aSrc', src.pos); geo.setAttribute('aSrcCol', src.col);
+    geo.setAttribute('aDst', dst.pos); geo.setAttribute('aDstCol', dst.col);
+    uniforms.uTime.value = 0;
   }
+  bind(initial, initial);
 
-  writeStatic(themeData(initial));
-
-  // Ocean waves: only the water-surface band (y<0, z>-30; excludes sun/clouds/stars) bobs on y.
-  let band = null, bandBase = null, waveT = 0;
-  function waves(dt) {
-    if (!band) {
-      const d = themeData('ocean').pos, idx = [];
-      for (let i = 0; i < VOXEL_COUNT; i++) if (d[i * 3 + 1] < 0 && d[i * 3 + 2] > -30) idx.push(i);
-      band = Uint16Array.from(idx);
-      bandBase = d;
-    }
-    waveT += dt;
-    const amp = Math.min(1, waveT);
-    for (let n = 0; n < band.length; n++) {
-      const i = band[n], i3 = i * 3;
-      const x = bandBase[i3], z = bandBase[i3 + 2];
-      m[i * 16 + 13] = bandBase[i3 + 1] +
-        (Math.sin(x * 0.9 - waveT * 1.8) * 0.18 + Math.sin(z * 0.7 + waveT * 1.3) * 0.14) * amp;
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-  }
-
+  let state = null;
   const room = {
     mesh,
     busy: false,
     current: initial,
+    /** Cubes whose centre is within `r` of the room centre shrink to nothing; Infinity hides them all. */
+    setReveal(r) {
+      mesh.visible = r !== Infinity;
+      if (mesh.visible) uniforms.uReveal.value = r;
+    },
     transitionTo(name, onDone) {
       if (room.busy) return;
       if (name === room.current) { if (onDone) onDone(); return; }
-      const src = themeData(room.current), dst = themeData(name);
       for (let i = 0; i < VOXEL_COUNT; i++) {
-        delays[i] = Math.random() * MAX_DELAY;
-        swell[i] = 0.3 + Math.random() * 1.0;
+        rnd.array[i * 2] = Math.random() * MAX_DELAY;
+        rnd.array[i * 2 + 1] = 0.3 + Math.random();
       }
+      rnd.needsUpdate = true;
+      bind(room.current, name);
       room.busy = true;
-      state = { src, dst, name, t: 0, onDone };
+      state = { name, t: 0, onDone };
     },
     update(dt) {
-      if (!state) { if (room.current === 'ocean') waves(dt); return; }
-      state.t += dt;
-      const { src, dst, t } = state;
-      const sp = src.pos, dp = dst.pos, sc = src.col, dc = dst.col;
-      for (let i = 0; i < VOXEL_COUNT; i++) {
-        let p = (t - delays[i]) / FLIGHT;
-        p = p < 0 ? 0 : p > 1 ? 1 : p;
-        const o = i * 16, i3 = i * 3;
-        if (p === 0 || p === 1) {
-          const s = p === 0 ? sp : dp, c = p === 0 ? sc : dc;
-          m[o] = 1; m[o + 2] = 0; m[o + 8] = 0; m[o + 10] = 1;
-          m[o + 12] = s[i3]; m[o + 13] = s[i3 + 1]; m[o + 14] = s[i3 + 2];
-          cols[i3] = c[i3]; cols[i3 + 1] = c[i3 + 1]; cols[i3 + 2] = c[i3 + 2];
-          continue;
-        }
-        const e = easeInOutCubic(p);
-        const x0 = sp[i3] + (dp[i3] - sp[i3]) * e;
-        const y0 = sp[i3 + 1] + (dp[i3 + 1] - sp[i3 + 1]) * e;
-        const z0 = sp[i3 + 2] + (dp[i3 + 2] - sp[i3 + 2]) * e;
-        const bulge = Math.sin(Math.PI * e);
-        const r = 1 + swell[i] * bulge;
-        const ang = (1 - e) * TWO_PI;
-        const cs = Math.cos(ang), sn = Math.sin(ang);
-        const x1 = x0 * r, z1 = z0 * r;
-        m[o] = cs; m[o + 2] = -sn; m[o + 8] = sn; m[o + 10] = cs;
-        m[o + 12] = x1 * cs + z1 * sn;
-        m[o + 13] = y0 + bulge * (swell[i] - 0.8) * 2.0;
-        m[o + 14] = -x1 * sn + z1 * cs;
-        cols[i3] = sc[i3] + (dc[i3] - sc[i3]) * e;
-        cols[i3 + 1] = sc[i3 + 1] + (dc[i3 + 1] - sc[i3 + 1]) * e;
-        cols[i3 + 2] = sc[i3 + 2] + (dc[i3 + 2] - sc[i3 + 2]) * e;
-      }
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor.needsUpdate = true;
-      if (t >= TOTAL) {
+      if (state) {
+        state.t += dt;
+        uniforms.uTime.value = state.t;
+        if (state.t < TOTAL) return;
         const done = state;
         state = null;
+        bind(done.name, done.name);
+        uniforms.uWaveT.value = uniforms.uWaveAmp.value = 0;
         room.current = done.name;
         room.busy = false;
-        if (done.name === 'ocean') waveT = 0;
         if (done.onDone) done.onDone();
+      } else if (room.current === 'ocean') {
+        uniforms.uWaveT.value += dt;
+        uniforms.uWaveAmp.value = Math.min(1, uniforms.uWaveT.value);
       }
     },
   };
-  let state = null;
   return room;
 }

@@ -9,6 +9,7 @@ import { PALETTES, nextTheme, prevTheme } from './themes.js';
 import { BOUNDS, stepPlayer, clampToBounds } from './player.js';
 import { createSilhouette } from './silhouette.js';
 import { CAPTIONS, wordAt } from './captions.js';
+import { createGovernor } from './quality.js';
 
 const app = document.getElementById('app');
 const captionEl = document.getElementById('caption');
@@ -20,12 +21,14 @@ const updaters = [];
 // Ocean surface peaks near y -0.3 (base -2.6 + terrace up to ~1.75 + wave 0.32), so stand higher there.
 const EYE = { room: -0.9, ocean: 1.0 };
 const SPEED = 3.0, LOOK = 0.0022, TOUCH_LOOK = 0.005;
+// Resolution scale per quality level; the governor steps down when frames run slow.
+const SCALES = [1, 0.85, 0.7, 0.55];
 const player = { x: 0, z: 0, yaw: 0, pitch: 0 };
 window.__player = player;
 
 let renderer, composer;
 try {
-  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 } catch (err) {
   console.error(err);
   app.textContent = 'WebGL is not available in this browser.';
@@ -53,14 +56,14 @@ function start() {
   camera.position.set(0, EYE.room, 0);
   camera.rotation.order = 'YXZ';
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
   app.appendChild(renderer.domElement);
 
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new UnrealBloomPass(
-    new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.35, 0.85));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.35, 0.85);
+  const bloomSize = bloom.setSize.bind(bloom);
+  bloom.setSize = (w, h) => bloomSize(w / 2, h / 2); // a blur needs no full resolution
+  composer.addPass(bloom);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   composer.addPass(new OutputPass());
@@ -193,6 +196,9 @@ function start() {
     input.fz = Math.max(-1, Math.min(1, fz));
   }
 
+  const quality = createGovernor({ levels: SCALES.length });
+  Object.defineProperty(window, '__quality', { get: () => quality.level });
+
   function onResize() {
     const w = window.innerWidth, h = window.innerHeight;
     const portrait = w / h < 1;
@@ -200,9 +206,10 @@ function start() {
     camera.fov = portrait ? 85 : 70;
     if (portrait) orb.setOffset(0.4, -0.5, -3.0); else orb.setOffset(0.75, -0.35, -2.2);
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const ratio = Math.min(window.devicePixelRatio, 2) * SCALES[quality.level];
+    renderer.setPixelRatio(ratio);
     renderer.setSize(w, h);
-    composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    composer.setPixelRatio(ratio);
     composer.setSize(w, h);
   }
   window.addEventListener('resize', onResize);
@@ -213,7 +220,8 @@ function start() {
   let t = 0;
   const renderLoop = () => {
     requestAnimationFrame(renderLoop);
-    const dt = Math.min(clock.getDelta(), 0.1);
+    const raw = clock.getDelta(), dt = Math.min(raw, 0.1);
+    if (quality.tick(raw * 1000)) onResize();
     t += dt;
     sceneTime += dt;
     readInput();
