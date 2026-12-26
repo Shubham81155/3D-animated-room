@@ -13,7 +13,9 @@ The "showpiece" purpose is our reading; the user approved it without comment.
 - Ocean: moving reflective water under a real sunset sky.
 - Orb: glass, lights the room around it.
 - 60 fps target at 1080p on the dev laptop (i5-12450H, Intel UHD), automatic quality reduction if it dips.
-- First world loads first, others in the background; about 40 MB total.
+- Light-weight models (user, 2026-12-26: "keep it light weight modeled"): low-poly shapes, detail from textures and
+  baked light. Budget per world: at most 60,000 triangles, 60 draw calls, 5 MB. About 20 MB total (was 40).
+- First world loads first, others in the background.
 - Medieval is finished first so the look can be judged, then the rest.
 
 ## Non-goals
