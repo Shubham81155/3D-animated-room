@@ -12,6 +12,18 @@ A glowing orb transforms a voxel room between themed worlds (Minecraft → Medie
 | **Cyberpunk** | **Ocean** |
 | ![Cyberpunk world: rainy neon city behind a glowing cat, mirrored in a wet floor](docs/screenshots/cyberpunk.jpg) | ![Ocean world: rolling reflective water, a buoy and a setting sun](docs/screenshots/ocean.jpg) |
 
+### Things you can do
+
+| The cubes hand over to the detailed room | Open the treasure chest |
+| --- | --- |
+| ![Half-metre blocks giving way to the finished medieval hall](docs/screenshots/reveal.jpg) | ![Open treasure chest in the medieval hall with the orb beside it](docs/screenshots/chest.jpg) |
+| **Put out the candles: moonlight remains** | **Turn day into night in the cabin** |
+| ![Medieval hall with the candles out, lit by moonlight from the windows](docs/screenshots/candles-out.jpg) | ![Minecraft cabin at night, lit by torches, with a dark window](docs/screenshots/night.jpg) |
+| **Change the picture on the screens** | **Rock the buoy: it flashes and sends out ripples** |
+| ![Two monitors showing a neon sunset in front of the city window](docs/screenshots/screens.jpg) | ![Buoy with a glowing lamp in the sea at sunset, ripples around it](docs/screenshots/buoy.jpg) |
+
+Click them, or ask the orb for the lights and the chest: see [Controls](#controls).
+
 ## Run
 
 No build step. Serve the folder and open it in a browser:
